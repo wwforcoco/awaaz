@@ -327,7 +327,7 @@ function toolsContent(cluster: Cluster, _pillar: Pillar): ClusterContent {
       },
       {
         q: "Can I embed this tool on my own site?",
-        a: "Not yet — embeddable widgets are on the roadmap for Q1 2027. If you want to be notified when they ship, email hello@awaaz.so.",
+        a: "Not yet — embeddable widgets are on the roadmap for Q1 2027. If you want to be notified when they ship, email hello@awaazen.com.",
       },
     ],
   };
