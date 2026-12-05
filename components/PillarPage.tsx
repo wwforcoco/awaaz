@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { Pillar } from "@/lib/keywords";
-import { clusterUrl, breadcrumbSchema, jsonLd } from "@/lib/seo";
+import { clusterUrl, breadcrumbSchema, faqSchema, itemListSchema, jsonLd } from "@/lib/seo";
 import { Header } from "./Header";
 import { Footer } from "./Footer";
 
@@ -13,12 +13,20 @@ export function PillarPage({ pillar }: { pillar: Pillar }) {
     <>
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={jsonLd(
+        dangerouslySetInnerHTML={jsonLd([
           breadcrumbSchema([
             { name: "Home", url: "/" },
             { name: pillar.keyword, url: `/${pillar.slug}` },
-          ])
-        )}
+          ]),
+          // ItemList of all cluster pages — eligible for list-style rich results
+          itemListSchema(
+            pillar.clusters.map((c) => ({
+              name: c.keyword,
+              url: clusterUrl(c, pillar),
+              description: c.title,
+            }))
+          ),
+        ])}
       />
       <Header />
       <main className="flex-1">
@@ -84,7 +92,7 @@ export function PillarPage({ pillar }: { pillar: Pillar }) {
                   {cluster.keyword}
                 </h3>
                 <p className="text-xs text-[var(--color-muted)] flex-1 mb-3 line-clamp-2">
-                  {cluster.title.replace(/\s*[|–—].*$/, "")}
+                  {cluster.title.replace(/\s*\|.*$/, "")}
                 </p>
                 <div className="flex items-center justify-between text-xs">
                   <span className="text-[var(--color-accent-2)]">{cluster.intent}</span>

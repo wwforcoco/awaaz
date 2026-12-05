@@ -1,5 +1,6 @@
 
 import { pillars, getCluster } from "@/lib/keywords";
+import { notFound } from "next/navigation";
 import { clusterMetadata } from "@/lib/seo";
 import { ClusterPage } from "@/components/ClusterPage";
 
@@ -18,6 +19,6 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
 export default async function Page({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const cluster = getCluster(pillar.slug, slug);
-  if (!cluster) return null;
+  if (!cluster) notFound();
   return <ClusterPage cluster={cluster} pillar={pillar} />;
 }

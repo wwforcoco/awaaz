@@ -36,6 +36,26 @@ export function Header() {
           <Link href="/#get-started" className="btn btn-primary text-sm">
             Get API key
           </Link>
+          {/* Mobile menu — <details> pattern, zero JavaScript (keeps the page fully server-rendered) */}
+          <details className="relative md:hidden">
+            <summary className="btn btn-ghost text-sm px-3" aria-label="Open menu">
+              ☰
+            </summary>
+            <ul
+              className="absolute right-0 top-12 z-50 w-60 rounded-xl border border-[var(--color-line)] bg-white shadow-lg p-2 flex flex-col"
+            >
+              {[...site.nav.primary, ...site.nav.secondary].map((item) => (
+                <li key={item.href}>
+                  <Link
+                    href={item.href}
+                    className="block px-3 py-2 text-sm text-[var(--color-ink)] hover:bg-[var(--color-paper-2)] hover:text-[var(--color-accent)] rounded-md"
+                  >
+                    {item.label}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </details>
         </div>
       </nav>
     </header>

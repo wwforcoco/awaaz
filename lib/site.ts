@@ -9,6 +9,9 @@ export const site = {
   tagline: "Serverless Transcription & Translation API",
   description:
     "Awaaz is a serverless AI transcription and translation API built on open-source models (Parakeet, Whisper, MADLAD-400). Specialty in South-Asian languages: Urdu, Hindi, Punjabi, Sindhi, Pashto, Bengali. 1.8× cheaper than OpenAI Whisper API. Per-second billing, scale-to-zero.",
+  // ~158 chars — used as <meta name="description"> (Google truncates ~160)
+  shortDescription:
+    "Serverless AI transcription & translation API built on open-source models. Urdu, Hindi, Punjabi specialty. From $0.20/hr — 1.8× cheaper than OpenAI Whisper.",
   keywords: [
     "transcription API",
     "translation API",
@@ -53,7 +56,7 @@ export const site = {
       { label: "Urdu Transcription", href: "/transcribe/urdu" },
       { label: "Hindi Transcription", href: "/transcribe/hindi" },
       { label: "Punjabi Transcription", href: "/transcribe/punjabi" },
-      { label: "Speech to English", href: "/translate/urdu/to/english" },
+      { label: "Speech to English", href: "/translate/urdu-to-english" },
     ],
   },
 } as const;

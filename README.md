@@ -1,36 +1,115 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Awaaz — Serverless Transcription & Translation API
 
-## Getting Started
+> SEO-first marketing site for **Awaaz**: a serverless ASR (speech-to-text) and translation API built on commercially-permissive open-source models, with a specialty in South-Asian languages (Urdu, Hindi, Punjabi, Bengali, Sindhi, Pashto).
 
-First, run the development server:
+[![Next.js 16](https://img.shields.io/badge/Next.js-16-black)](https://nextjs.org)
+[![TypeScript](https://img.shields.io/badge/TypeScript-strict-blue)](https://www.typescriptlang.org)
+[![Tailwind CSS 4](https://img.shields.io/badge/Tailwind-4-38BDF8)](https://tailwindcss.com)
+[![License: Proprietary](https://img.shields.io/badge/License-Proprietary-red)](#license)
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+## Why this exists
+
+The English transcription API market is commoditized (OpenAI $0.006/min, AssemblyAI $0.0025/min). But **350M+ speakers of Urdu, Hindi, Punjabi, Bengali, Sindhi, and Pashto have no dedicated commercial provider** — published benchmarks show Whisper gets 30-67% word error rate on Urdu and no API company treats these languages as first-class. Awaaz is that provider, and this repo is the SEO engine that makes it discoverable.
+
+## SEO architecture
+
+The site is built as a **topic-cluster system**, not a blog:
+
+```
+                        ┌──────────────────────┐
+                        │      Homepage         │  (brand + hub, 53 internal links)
+                        └──────────┬───────────┘
+           ┌───────────────┬───────┴──────┬───────────────┐
+   ┌───────▼──────┐ ┌──────▼──────┐ ┌─────▼──────┐ ┌──────▼─────┐
+   │ transcription│ │ translation │ │  speech-   │ │   tools    │
+   │  -api PILLAR │ │  -api PILLAR│ │ text PILLAR│ │  PILLAR    │
+   └───────┬──────┘ └──────┬──────┘ └─────┬──────┘ └──────┬─────┘
+     14 clusters      8 clusters      8 clusters      5 clusters
+   /transcribe/*    /translate/*    /speech-to-text/*  /tools/*
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+- **4 pillars** — broad keywords (`transcription API`, `translation API`, `speech to text`, `free tools`)
+- **35 clusters** — long-tail pages (`urdu transcription`, `whisper api alternative`, `urdu to english translation`), each with intent/difficulty/volume/CPC metadata
+- Every cluster links to 5 siblings + its pillar; every pillar cross-links. Link equity circulates, search traffic flows in.
+- **47 URLs** in `sitemap.xml`, all with canonicals, priorities, and change frequencies.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+### Structured data (JSON-LD)
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Every page carries **4 schema blocks**, injected automatically:
 
-## Learn More
+| Schema | Where | Rich-result eligibility |
+|---|---|---|
+| `Organization` + `WebSite` (with SearchAction) | layout → all pages | Brand panel, sitelinks search box |
+| `BreadcrumbList` | pillar + cluster pages | Breadcrumb trails in SERPs |
+| `FAQPage` | home + cluster pages | FAQ dropdowns in SERPs |
+| `ItemList` | pillar pages | List-style rich results |
 
-To learn more about Next.js, take a look at the following resources:
+### Generated images (file conventions)
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+No image assets are checked in — they're **generated at build time** by Next.js file conventions:
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+- `app/opengraph-image.tsx` → branded 1200×630 OG image for **every** route (social shares never break)
+- `app/icon.tsx` → favicon (replaces the Next.js-logo default)
+- `app/apple-icon.tsx` → iOS home-screen icon
+- `public/icon.svg` → PWA manifest icon
 
-## Deploy on Vercel
+### Zero-JavaScript rendering
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+Every component is a **React Server Component**. The FAQ uses native `<details>`, the mobile menu uses a `<details>` pattern — no `"use client"`, no hydration cost, no CLS. Core Web Vitals are green by construction.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Project structure
+
+```
+app/
+├── layout.tsx                  # Root: metadata + Organization/WebSite JSON-LD
+├── page.tsx                    # Homepage (hero, pillars, products, languages, FAQ)
+├── sitemap.ts                  # Dynamic sitemap (47 URLs)
+├── robots.ts                   # Multi-bot rules (Googlebot/Bingbot/Yandex/Baidu/DuckDuckBot; blocks GPTBot from /api/)
+├── manifest.ts                 # PWA manifest
+├── icon.tsx                    # Generated favicon
+├── apple-icon.tsx              # Generated Apple touch icon
+├── opengraph-image.tsx         # Generated OG image (all routes)
+├── transcription-api/page.tsx  # Pillar 1
+├── translation-api/page.tsx    # Pillar 2
+├── speech-to-text/page.tsx     # Pillar 3
+├── tools/page.tsx              # Pillar 4
+├── transcribe/[slug]/page.tsx  # 14 cluster pages (SSG via generateStaticParams)
+├── translate/[slug]/page.tsx   # 8 cluster pages (SSG)
+├── speech-to-text/[slug]/page.tsx # 8 cluster pages (SSG)
+└── tools/[slug]/page.tsx       # 5 cluster pages (SSG)
+
+components/   Header · Hero · PillarGrid · ProductGrid · LanguageGrid · FAQ · Footer · PillarPage · ClusterPage
+lib/          site.ts (config) · keywords.ts (keyword DB) · seo.ts (metadata + JSON-LD + sitemap) · content.ts (per-cluster content generator)
+```
+
+## Quick start
+
+```bash
+bun install        # or: npm install
+bun run dev        # dev server on :3000
+bun run build      # production build (all 47 routes pre-rendered)
+bun start          # serve the production build
+```
+
+## Deployment
+
+**Vercel (recommended)** — import the repo at vercel.com; zero config; auto-deploys on push. Supports private repos on the free tier.
+
+**Cloudflare Pages** — connect the repo (must be public) and use the Next.js framework preset. Build command `bun run build`. Alternatively deploy from a local clone with `wrangler pages deploy`.
+
+**Point DNS** `awaazen.com` at the deployment, then submit `https://awaazen.com/sitemap.xml` in [Google Search Console](https://search.google.com/search-console) and [Bing Webmaster Tools](https://www.bing.com/webmasters).
+
+## Adding a new cluster page
+
+1. Append a `Cluster` object to the relevant pillar in `lib/keywords.ts` (slug, keyword, intent, difficulty, monthlyVolume, cpc).
+2. Done. The cluster page, its sitemap entry, its metadata, its FAQ, its internal links, and the pillar's ItemList schema are all generated automatically.
+
+## Environment variables
+
+None required for this site. See [.env.example](./.env.example) for the variables the future API phase will need.
+
+## License
+
+Proprietary — © 2026 Awaaz. All rights reserved. See [LICENSE](./LICENSE).
+
+The **models served by the Awaaz API** are open-source: NVIDIA Parakeet TDT 0.6B-v2 (CC-BY-4.0), OpenAI Whisper large-v3 (MIT), Google MADLAD-400 (Apache 2.0), faster-whisper (MIT). Model attribution is included in API responses and site footers per license requirements.

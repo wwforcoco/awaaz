@@ -170,7 +170,7 @@ export function ClusterPage({ cluster, pillar }: { cluster: Cluster; pillar: Pil
                       className="block p-4 rounded-lg border border-white/10 hover:border-[var(--color-accent)] hover:bg-white/5 transition-colors"
                     >
                       <span className="text-sm font-medium text-white">{r.keyword}</span>
-                      <span className="block text-xs text-white/50 mt-1">{r.title.replace(/\s*[|–—].*$/, "")}</span>
+                      <span className="block text-xs text-white/50 mt-1">{r.title.replace(/\s*\|.*$/, "")}</span>
                     </Link>
                   </li>
                 ))}

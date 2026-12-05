@@ -35,25 +35,36 @@ export function LanguageGrid() {
 
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
         {languages.map((lang) => (
-          <a
-            key={lang.code}
-            href={`/transcribe/${lang.code}`}
-            className="card group flex flex-col"
-          >
-            <div className="flex items-start justify-between mb-2">
-              <span className="text-base font-bold">{lang.name}</span>
-              {lang.wip && (
+          lang.wip ? (
+            // Not yet productized — no cluster page exists yet, so render as a
+            // non-link card (avoids 404s that would hurt crawl quality)
+            <div key={lang.code} className="card flex flex-col opacity-70" aria-disabled>
+              <div className="flex items-start justify-between mb-2">
+                <span className="text-base font-bold">{lang.name}</span>
                 <span className="pill" style={{ background: "rgba(212, 130, 10, 0.12)", color: "#92621D", fontSize: 10 }}>
                   Q1 2027
                 </span>
-              )}
+              </div>
+              <p className="text-xs text-[var(--color-muted)]">{lang.speakers} speakers</p>
+              <p className="text-xs text-[var(--color-muted)] mt-1">{lang.region}</p>
+              <p className="text-xs text-[var(--color-muted)] mt-2 italic">Coming Q1 2027</p>
             </div>
-            <p className="text-xs text-[var(--color-muted)]">{lang.speakers} speakers</p>
-            <p className="text-xs text-[var(--color-muted)] mt-1">{lang.region}</p>
-            <p className="text-xs text-[var(--color-accent-2)] mt-2 group-hover:text-[var(--color-accent)]">
-              /transcribe/{lang.code} →
-            </p>
-          </a>
+          ) : (
+            <a
+              key={lang.code}
+              href={`/transcribe/${lang.code}`}
+              className="card group flex flex-col"
+            >
+              <div className="flex items-start justify-between mb-2">
+                <span className="text-base font-bold">{lang.name}</span>
+              </div>
+              <p className="text-xs text-[var(--color-muted)]">{lang.speakers} speakers</p>
+              <p className="text-xs text-[var(--color-muted)] mt-1">{lang.region}</p>
+              <p className="text-xs text-[var(--color-accent-2)] mt-2 group-hover:text-[var(--color-accent)]">
+                /transcribe/{lang.code} →
+              </p>
+            </a>
+          )
         ))}
       </div>
 

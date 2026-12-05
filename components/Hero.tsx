@@ -25,7 +25,7 @@ export function Hero() {
           <h1 className="text-4xl sm:text-5xl lg:text-6xl font-bold text-white leading-[1.05] tracking-tight">
             Serverless{" "}
             <span className="text-[var(--color-accent-3)]">transcription</span> &amp;{" "}
-            <span className="text-[var(--color-accent-3)]">translation</span> API
+            <span className="text-[var(--color-accent-3)]">translation</span> API{" "}
             <br className="hidden lg:block" />
             <span className="text-xl sm:text-2xl lg:text-3xl font-semibold text-white/70 block mt-3">
               for Urdu, Hindi, Punjabi, Bengali, Sindhi, Pashto.

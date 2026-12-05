@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { pillars, type Cluster } from "@/lib/keywords";
+import { pillars, allClusters, type Cluster } from "@/lib/keywords";
 import { clusterUrl } from "@/lib/seo";
 
 /**
@@ -12,7 +12,7 @@ export function PillarGrid() {
       <div className="text-center max-w-2xl mx-auto mb-12">
         <span className="pill pill-accent mb-4">Topic cluster map</span>
         <h2 className="text-3xl sm:text-4xl font-bold">
-          One API, four product lines, 35+ SEO-targeted pages
+          One API, four product lines, {allClusters.length} SEO-targeted pages
         </h2>
         <p className="mt-4 text-[var(--color-muted)]">
           Each pillar below is a content cluster: a broad keyword with dozens of long-tail cluster pages underneath.

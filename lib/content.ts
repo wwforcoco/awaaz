@@ -74,7 +74,7 @@ function transcriptionContent(cluster: Cluster, _pillar: Pillar): ClusterContent
   const gpu = isEnglish ? "RTX 4090 (24 GB)" : "A100 PCIe (80 GB)";
 
   return {
-    h1: cluster.title.replace(/\s*[|–—].*$/, ""),
+    h1: cluster.title.replace(/\s*\|.*$/, ""),
     intro: `${lang.name} transcription API powered by ${model} (${license}). ${lang.nativeName} audio in, text out — ${lang.script} output supported. Priced at ${price} per hour of audio, ${isEnglish ? "1.8× cheaper than OpenAI Whisper API" : "with no direct commercial competitor at scale"}. ${lang.name} is spoken by ${lang.speakers} people across ${lang.region}, yet most major transcription APIs optimize only for English and major European languages. Awaaz treats ${lang.name} as a first-class language.`,
     howItWorks: [
       {
@@ -120,7 +120,7 @@ function transcriptionContent(cluster: Cluster, _pillar: Pillar): ClusterContent
       },
       {
         q: `How much does ${lang.name} transcription cost?`,
-        a: `${price} per hour of audio processed. There is no minimum commitment, no monthly fee, and no charge for failed requests. The first 60 minutes per month are free. At 100 hours of ${lang.name} audio per month, you would pay ${isEnglish ? "$20" : "$50"} — versus ${isEnglish ? "$36" : "$36"} for OpenAI Whisper API (which is weaker on " + lang.name + " and has no South-Asian specialty).`,
+        a: `${price} per hour of audio processed. There is no minimum commitment, no monthly fee, and no charge for failed requests. The first 60 minutes per month are free. At 100 hours of ${lang.name} audio per month, you would pay ${isEnglish ? "$20" : "$50"} — versus $36 for OpenAI Whisper API (which is weaker on ${lang.name} and has no South-Asian specialty).`,
       },
       {
         q: `Is ${lang.name} transcription done by AI or by humans?`,
@@ -150,7 +150,7 @@ function translationContent(cluster: Cluster, _pillar: Pillar): ClusterContent {
   const to = langMeta(toSlug);
 
   return {
-    h1: cluster.title.replace(/\s*[|–—].*$/, ""),
+    h1: cluster.title.replace(/\s*\|.*$/, ""),
     intro: `${from.name} to ${to.name} translation API — speech and text. ${from.name} audio in, ${to.name} text out, no intermediate transcription step required. Powered by Whisper large-v3 (ASR) + MADLAD-400 7B (translation), both commercially-licensed (${from.name === "English" ? "MIT" : "MIT"} + Apache 2.0). Priced at $0.80 per hour of audio. ${from.name} is spoken by ${from.speakers} people; ${to.name} by ${to.speakers}. This pair serves the diaspora, international journalism, content localization, and education markets.`,
     howItWorks: [
       {
@@ -244,12 +244,12 @@ function speechToTextContent(cluster: Cluster, _pillar: Pillar): ClusterContent 
   const topic = topicMap[cluster.slug] || {
     intro: `${cluster.keyword} — explained for developers and product teams. Part of Awaaz's speech-to-text knowledge base, covering ASR models, benchmarks, and deployment patterns.`,
     sections: [
-      { heading: "Overview", body: `${cluster.title.replace(/\s*[|–—].*$/, "")} is a key concept in modern speech-to-text systems. Understanding it helps you choose the right ASR model and deployment strategy for your use case.` },
+      { heading: "Overview", body: `${cluster.title.replace(/\s*\|.*$/, "")} is a key concept in modern speech-to-text systems. Understanding it helps you choose the right ASR model and deployment strategy for your use case.` },
     ],
   };
 
   return {
-    h1: cluster.title.replace(/\s*[|–—].*$/, ""),
+    h1: cluster.title.replace(/\s*\|.*$/, ""),
     intro: topic.intro,
     howItWorks: topic.sections,
     pricing: [
@@ -292,8 +292,8 @@ function speechToTextContent(cluster: Cluster, _pillar: Pillar): ClusterContent 
 // ─────────────────────────────────────────────────────────────
 function toolsContent(cluster: Cluster, _pillar: Pillar): ClusterContent {
   return {
-    h1: cluster.title.replace(/\s*[|–—].*$/, ""),
-    intro: `${cluster.title.replace(/\s*[|–—].*$/, "")} — a free online tool from Awaaz. ${cluster.intent === "commercial" ? "Compare pricing across major transcription APIs before you commit." : "Calculate and estimate before you build."} No signup required; results are computed in your browser.`,
+    h1: cluster.title.replace(/\s*\|.*$/, ""),
+    intro: `${cluster.title.replace(/\s*\|.*$/, "")} — a free online tool from Awaaz. ${cluster.intent === "commercial" ? "Compare pricing across major transcription APIs before you commit." : "Calculate and estimate before you build."} No signup required; results are computed in your browser.`,
     howItWorks: [
       { heading: "Free to use", body: "This tool is free and requires no signup. It exists to help developers and product teams make informed decisions about ASR and MT providers — including when Awaaz is not the right fit." },
       { heading: "How the math works", body: "Pricing calculations use publicly-listed rates from each provider's pricing page as of December 2026. Rates are updated quarterly. All calculations run client-side in your browser; no data is sent to any server." },
@@ -338,7 +338,7 @@ function toolsContent(cluster: Cluster, _pillar: Pillar): ClusterContent {
 // ─────────────────────────────────────────────────────────────
 function genericContent(cluster: Cluster, _pillar: Pillar): ClusterContent {
   return {
-    h1: cluster.title.replace(/\s*[|–—].*$/, ""),
+    h1: cluster.title.replace(/\s*\|.*$/, ""),
     intro: `${cluster.keyword} — ${cluster.title}. Part of the Awaaz transcription and translation API knowledge base.`,
     howItWorks: [
       { heading: "Overview", body: `This page covers ${cluster.keyword} in the context of modern ASR and MT systems.` },

@@ -13,6 +13,7 @@
 import type { Metadata } from "next";
 import { site } from "./site";
 import { pillars, allClusters, type Cluster, type Pillar } from "./keywords";
+import { generateClusterContent } from "./content";
 
 const BASE = site.url;
 
@@ -25,7 +26,25 @@ export function absUrl(path = "/"): string {
 }
 
 // ─────────────────────────────────────────────────────────────
+// Extract the first sentence of a paragraph and cap at ~158 chars
+// (meta descriptions get truncated by Google around 155-160 chars)
+// ─────────────────────────────────────────────────────────────
+function firstSentence(text: string, max = 158): string {
+  const s = text.split(/(?<=[.!?])\s/)[0] ?? text;
+  if (s.length <= max) return s;
+  return s.slice(0, max - 1).replace(/\s+\S*$/, "") + "…";
+}
+
+// ─────────────────────────────────────────────────────────────
 // Homepage metadata (rich, keyword-targeted, social-ready)
+//
+// Note: OG/Twitter images are NOT set here — Next.js file conventions
+// (app/opengraph-image.tsx, app/icon.tsx, app/apple-icon.tsx) generate
+// branded images at build time and inject the <meta> tags automatically.
+// Setting images here would override the generated ones with broken URLs.
+//
+// Note: alternates.languages (hreflang) intentionally omitted until
+// localized pages actually exist — hreflang tags pointing to 404s harm SEO.
 // ─────────────────────────────────────────────────────────────
 export function homeMetadata(): Metadata {
   return {
@@ -34,7 +53,7 @@ export function homeMetadata(): Metadata {
       default: "Awaaz — Serverless Transcription & Translation API for Urdu, Hindi, Punjabi",
       template: "%s | Awaaz",
     },
-    description: site.description,
+    description: site.shortDescription,
     applicationName: site.name,
     generator: "Next.js 16",
     referrer: "origin-when-cross-origin",
@@ -45,9 +64,6 @@ export function homeMetadata(): Metadata {
     category: "Technology / API",
     alternates: {
       canonical: absUrl("/"),
-      languages: Object.fromEntries(
-        site.supportedLocales.map((l) => [l, absUrl(`/${l === "en" ? "" : l}`)])
-      ),
     },
     openGraph: {
       type: "website",
@@ -57,15 +73,6 @@ export function homeMetadata(): Metadata {
       siteName: site.name,
       title: "Awaaz — Serverless Transcription & Translation API",
       description: site.description,
-      images: [
-        {
-          url: "/og-default.png",
-          width: 1200,
-          height: 630,
-          alt: "Awaaz — Serverless Transcription & Translation API",
-          type: "image/png",
-        },
-      ],
     },
     twitter: {
       card: "summary_large_image",
@@ -73,7 +80,6 @@ export function homeMetadata(): Metadata {
       creator: "@awaazdev",
       title: "Awaaz — Serverless Transcription & Translation API",
       description: site.description,
-      images: ["/og-default.png"],
     },
     robots: {
       index: true,
@@ -91,16 +97,12 @@ export function homeMetadata(): Metadata {
     verification: site.verification.google
       ? { google: site.verification.google }
       : undefined,
-    icons: {
-      icon: [{ url: "/favicon.ico" }],
-      apple: [{ url: "/apple-touch-icon.png" }],
-    },
     manifest: "/manifest.webmanifest",
   };
 }
 
 // ─────────────────────────────────────────────────────────────
-// Pillar page metadata
+// Pillar page metadata (OG/Twitter images come from file conventions)
 // ─────────────────────────────────────────────────────────────
 export function pillarMetadata(pillar: Pillar): Metadata {
   return {
@@ -114,26 +116,29 @@ export function pillarMetadata(pillar: Pillar): Metadata {
       siteName: site.name,
       title: pillar.title,
       description: pillar.description,
-      images: [{ url: "/og-default.png", width: 1200, height: 630, alt: pillar.title }],
     },
     twitter: {
       card: "summary_large_image",
       title: pillar.title,
       description: pillar.description,
-      images: ["/og-default.png"],
     },
   };
 }
 
 // ─────────────────────────────────────────────────────────────
 // Cluster page metadata (the programmatic SEO engine output)
+//
+// Description: reuses the content generator — the first sentence of each
+// cluster's intro is already keyword-rich and model/price-anchored, so it
+// makes a natural meta description instead of a generic template string.
 // ─────────────────────────────────────────────────────────────
 export function clusterMetadata(cluster: Cluster, parentPillar: Pillar): Metadata {
   // URL structure: /transcribe/urdu, /translate/urdu-to-english, /speech-to-text/what-is-asr
   const urlPath = clusterUrl(cluster, parentPillar);
+  const description = firstSentence(generateClusterContent(cluster, parentPillar).intro);
   return {
     title: cluster.title,
-    description: `Awaaz ${cluster.keyword} — ${parentPillar.title.replace(/\s*\|.*$/, "")}. Open-source models, serverless pricing, ${site.org.country}-based.`,
+    description,
     alternates: { canonical: absUrl(urlPath) },
     openGraph: {
       type: "article",
@@ -141,14 +146,12 @@ export function clusterMetadata(cluster: Cluster, parentPillar: Pillar): Metadat
       url: absUrl(urlPath),
       siteName: site.name,
       title: cluster.title,
-      description: `${cluster.keyword} powered by Awaaz. Open-source models, serverless pricing.`,
-      images: [{ url: "/og-default.png", width: 1200, height: 630, alt: cluster.title }],
+      description,
     },
     twitter: {
       card: "summary_large_image",
       title: cluster.title,
-      description: `${cluster.keyword} — Awaaz`,
-      images: ["/og-default.png"],
+      description,
     },
   };
 }
@@ -246,7 +249,7 @@ export function faqSchema(faqs: { q: string; a: string }[]) {
   };
 }
 
-// SoftwareApplication schema (use on product/pricing pages — rich results eligible)
+// SoftwareApplication schema (reserved for the /pricing page — Step 5)
 export function softwareSchema(opts: {
   name: string;
   description: string;
@@ -308,9 +311,8 @@ export type SitemapEntry = {
 };
 
 export function buildSitemap(): SitemapEntry[] {
-  // Use a fixed "last modified" date — sitemap only needs to reflect when
-  // content structure changed, not re-render time. Update manually on major changes.
-  const today = "2026-12-05T00:00:00.000Z";
+  // Regenerated on every build — reflects when content structure last changed.
+  const today = new Date().toISOString();
   const entries: SitemapEntry[] = [];
 
   // Homepage — highest priority
