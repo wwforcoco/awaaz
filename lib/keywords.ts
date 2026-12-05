@@ -40,7 +40,7 @@ export type Pillar = {
 const transcriptionApi: Pillar = {
   slug: "transcription-api",
   keyword: "transcription API",
-  title: "Transcription API — Serverless Speech to Text for Developers | Awaaz",
+  title: "Transcription API — Serverless Speech to Text for Developers",
   description:
     "A serverless transcription API built on Parakeet TDT and Whisper large-v3. 99 languages including Urdu, Hindi, Punjabi. Per-second billing. 1.8× cheaper than OpenAI Whisper API.",
   h1: "Transcription API for Developers Who Need Every Language",
@@ -68,7 +68,7 @@ const transcriptionApi: Pillar = {
 const translationApi: Pillar = {
   slug: "translation-api",
   keyword: "translation API",
-  title: "Translation API — Speech & Text Translation for 450+ Languages | Awaaz",
+  title: "Translation API — Speech & Text Translation for 450+ Languages",
   description:
     "A translation API for text and speech. MADLAD-400 covers 450 languages; TranslateGemma 130. Specialty in Urdu-to-English, Hindi-to-English, Punjabi-to-English speech translation.",
   h1: "Translation API for 450+ Languages, Built on MADLAD-400",
@@ -90,7 +90,7 @@ const translationApi: Pillar = {
 const speechToText: Pillar = {
   slug: "speech-to-text",
   keyword: "speech to text",
-  title: "Speech to Text — Open-Source ASR Explained | Awaaz",
+  title: "Speech to Text — Open-Source ASR Explained",
   description:
     "A guide to modern speech-to-text (ASR) technology. Compare Parakeet, Whisper, Canary, Voxtral. Understand WER, RTFx, streaming vs batch. Pick the right model for your use case.",
   h1: "Speech to Text: A 2026 Guide to Open-Source ASR Models",
@@ -112,7 +112,7 @@ const speechToText: Pillar = {
 const freeTools: Pillar = {
   slug: "tools",
   keyword: "transcription tools",
-  title: "Free Transcription & Translation Tools | Awaaz",
+  title: "Free Transcription & Translation Tools",
   description:
     "Free online tools for transcription and translation. Cost calculator, model benchmark comparison, audio format converter, accuracy estimator. No signup required.",
   h1: "Free Transcription & Translation Tools",
