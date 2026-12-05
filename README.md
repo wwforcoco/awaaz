@@ -79,7 +79,7 @@ app/
 └── tools/[slug]/page.tsx       # 5 cluster pages (SSG)
 
 components/   Header · Hero · PillarGrid · ProductGrid · LanguageGrid · FAQ · Footer · PillarPage · ClusterPage
-lib/          site.ts (config) · keywords.ts (keyword DB) · seo.ts (metadata + JSON-LD + sitemap) · content.ts (per-cluster content generator)
+lib/          site.ts (config) · keywords.ts (keyword DB) · seo.ts (metadata + JSON-LD + sitemap) · content.ts (per-cluster content generator) · routes.tsx (shared route factories)
 ```
 
 ## Quick start
@@ -93,11 +93,15 @@ bun start          # serve the production build
 
 ## Deployment
 
-**Vercel (recommended)** — import the repo at vercel.com; zero config; auto-deploys on push. Supports private repos on the free tier.
+**Cloudflare Workers (current setup)** — deploys via the [OpenNext Cloudflare adapter](https://opennext.js.org/cloudflare). All 47 routes are pre-rendered; the worker serves them from Cloudflare's edge with zero cold starts.
 
-**Cloudflare Pages** — connect the repo (must be public) and use the Next.js framework preset. Build command `bun run build`. Alternatively deploy from a local clone with `wrangler pages deploy`.
+- Config is checked in: `wrangler.jsonc` (worker `awaaz`) + `open-next.config.ts`
+- Build command: `bun run build` · Deploy command: `bun run deploy`
+- Every push to `main` auto-deploys via Cloudflare Workers Builds
 
-**Point DNS** `awaazen.com` at the deployment, then submit `https://awaazen.com/sitemap.xml` in [Google Search Console](https://search.google.com/search-console) and [Bing Webmaster Tools](https://www.bing.com/webmasters).
+**Vercel also works** — import the repo, zero config.
+
+**Point DNS** `awaazen.com` at the worker (Workers → awaaz → Settings → Domains & Routes → Add Custom Domain), then submit `https://awaazen.com/sitemap.xml` in [Google Search Console](https://search.google.com/search-console) and [Bing Webmaster Tools](https://www.bing.com/webmasters).
 
 ## Adding a new cluster page
 
@@ -106,7 +110,7 @@ bun start          # serve the production build
 
 ## Environment variables
 
-None required for this site. See [.env.example](./.env.example) for the variables the future API phase will need.
+None required for this site.
 
 ## License
 

@@ -8,10 +8,9 @@
  *   - Pillars cross-link where semantically related
  *
  * This file is the source of truth that drives:
- *   - sitemap.ts (URL generation)
- *   - pillar/[slug]/page.tsx (pillar pages)
- *   - transcribe/[lang]/page.tsx (programmatic cluster pages)
- *   - translate/[from]/to/[to]/page.tsx (translation pair pages)
+ *   - app/sitemap.ts (URL generation)
+ *   - app/<pillar>/page.tsx — 4 pillar pages
+ *   - app/{transcribe,translate,speech-to-text,tools}/[slug]/page.tsx — 35 cluster pages
  *   - Internal-linking components on the homepage
  */
 export type Cluster = {
@@ -33,6 +32,15 @@ export type Pillar = {
   h1: string;
   clusters: Cluster[];
 };
+
+/** Every pillar slug — route files reference these, so a typo is a compile error. */
+export const PILLAR_SLUGS = [
+  "transcription-api",
+  "translation-api",
+  "speech-to-text",
+  "tools",
+] as const;
+export type PillarSlug = (typeof PILLAR_SLUGS)[number];
 
 // ─────────────────────────────────────────────────────────────
 // Pillar 1: Transcription API

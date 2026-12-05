@@ -1,11 +1,6 @@
-import { pillars } from "@/lib/keywords";
-import { pillarMetadata } from "@/lib/seo";
-import { PillarPage } from "@/components/PillarPage";
+import { createPillarRoute } from "@/lib/routes";
 
-const pillar = pillars.find((p) => p.slug === "tools")!;
+const route = createPillarRoute("tools");
 
-export const metadata = pillarMetadata(pillar);
-
-export default function Page() {
-  return <PillarPage pillar={pillar} />;
-}
+export const metadata = route.metadata;
+export default route.Page;
