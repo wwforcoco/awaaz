@@ -228,9 +228,14 @@
   .text-pretty  { text-wrap: pretty; }
 
   /* Subtle dotted background pattern for hero */
+  /* NOTE: this lives in the utilities layer, so it overrides .bg-ink-gradient's
+     background-image. It must therefore re-declare the navy gradient + color. */
   .pattern-dots {
-    background-image: radial-gradient(rgba(255,255,255,0.06) 1px, transparent 1px);
-    background-size: 20px 20px;
+    background-color: #1A2330;
+    background-image:
+      radial-gradient(rgba(255,255,255,0.06) 1px, transparent 1px),
+      linear-gradient(135deg, #1A2330 0%, #243245 50%, #1A2330 100%);
+    background-size: 20px 20px, 100% 100%;
   }
 
   /* Animated gradient for premium feel */
