@@ -1,4 +1,4 @@
-runpod==1.7.7
+runpod==2.4.1
 faster-whisper==1.1.1
 huggingface_hub==0.34.4
 av==17.1.0
