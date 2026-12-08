@@ -87,7 +87,7 @@ lib/          site.ts (config) · keywords.ts (keyword DB) · seo.ts (metadata +
 ```bash
 bun install        # or: npm install
 bun run dev        # dev server on :3000
-bun run build      # production build (all 47 routes pre-rendered)
+bun run build      # full production build -> .open-next/ worker (all 47 routes pre-rendered)
 bun start          # serve the production build
 ```
 
@@ -96,7 +96,8 @@ bun start          # serve the production build
 **Cloudflare Workers (current setup)** — deploys via the [OpenNext Cloudflare adapter](https://opennext.js.org/cloudflare). All 47 routes are pre-rendered; the worker serves them from Cloudflare's edge with zero cold starts.
 
 - Config is checked in: `wrangler.jsonc` (worker `awaaz`) + `open-next.config.ts`
-- Build command: `bun run build` · Deploy command: `npx wrangler deploy` (build runs `opennextjs-cloudflare build`, which calls `build:next`)
+- `bun run build` runs `opennextjs-cloudflare build`, which builds the Next app (via the `build:next` script, wired through the documented `buildCommand` option) and emits the deployable worker into `.open-next/`
+- Cloudflare Workers Builds: build command `bun run build`, deploy command `npx wrangler deploy` — wrangler detects the OpenNext project and delegates to `opennextjs-cloudflare deploy` (`bun run deploy` also works)
 - Every push to `main` auto-deploys via Cloudflare Workers Builds
 
 **Vercel also works** — import the repo, zero config.

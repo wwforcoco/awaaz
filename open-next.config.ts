@@ -7,8 +7,10 @@ const config = defineCloudflareConfig({
 	// incrementalCache: r2IncrementalCache
 });
 
-// `opennextjs-cloudflare build` invokes the package "build" script by default,
-// which would recurse now that "build" is the OpenNext build. Point it at plain next build.
+// `opennextjs-cloudflare build` invokes this command to build the Next.js app.
+// It must point at `next build` directly — NOT at the `build` script, which is
+// `opennextjs-cloudflare build` itself (that would recurse forever).
+// See https://opennext.js.org/cloudflare/cli#build-command
 config.buildCommand = "bun run build:next";
 
 export default config;
