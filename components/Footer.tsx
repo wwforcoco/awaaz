@@ -85,15 +85,8 @@ export function Footer() {
           </div>
         </div>
 
-        {/* Model attribution (CC-BY-4.0 requirement) */}
         <div className="border-t border-white/10 pt-6">
-          <p className="text-xs text-white/40 leading-relaxed">
-            <strong className="text-white/60">Model attribution:</strong> Awaaz serves NVIDIA Parakeet TDT 0.6B-v2
-            (CC-BY-4.0), NVIDIA Canary-1B-v2 (CC-BY-4.0), OpenAI Whisper large-v3 (MIT), Google MADLAD-400 (Apache 2.0),
-            and faster-whisper (MIT). All model cards and original publications are linked in the API response
-            metadata and on the <Link href="/about" className="underline">about page</Link>.
-          </p>
-          <p className="mt-3 text-xs text-white/40">
+          <p className="text-xs text-white/40">
             &copy; 2026 {site.org.legalName}. All rights reserved.{" "}
             <Link href="/legal/terms" className="hover:text-white/60">Terms</Link> ·{" "}
             <Link href="/legal/privacy" className="hover:text-white/60">Privacy</Link>

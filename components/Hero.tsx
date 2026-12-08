@@ -16,9 +16,8 @@ export function Hero() {
           <div className="flex flex-wrap items-center gap-2 mb-6">
             <span className="pill pill-dark">
               <span className="h-1.5 w-1.5 rounded-full bg-[var(--color-accent-3)]" />
-              Built on Parakeet TDT · Whisper · MADLAD-400
+              Serverless GPUs · Scale to zero · Per-second billing
             </span>
-            <span className="pill pill-dark">MIT · Apache 2.0 · CC-BY-4.0</span>
           </div>
 
           {/* H1 — keyword-rich, intent-clear */}
