@@ -1,0 +1,42 @@
+name: build-backend
+
+# Builds the P2 transcription worker image and pushes it to GHCR.
+# Sandbox has no Docker; GitHub's runners are the build machine.
+# Trigger: changes to backend/** or this workflow.
+
+on:
+  push:
+    branches: [main]
+    paths: ["backend/**", ".github/workflows/build-backend.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  p2-transcribe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push P2 image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend/p2-transcribe
+          file: ./backend/p2-transcribe/Dockerfile
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/awaaz-p2-transcribe:latest
+            ghcr.io/${{ github.repository_owner }}/awaaz-p2-transcribe:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

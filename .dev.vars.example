@@ -1,0 +1,13 @@
+# Awaaz site worker — RunPod wiring (copy to .dev.vars, never commit real values)
+#
+# The Cloudflare worker forwards transcription jobs to the RunPod serverless
+# endpoint. Both values are secrets/config — they stay in .dev.vars (gitignored)
+# or wrangler secret storage, never in the repo.
+#
+# RUNPOD_API_KEY:   RunPod API key (rpa_...) used for Authorization: Bearer on
+#                   api.runpod.io/v2/<ENDPOINT_ID>/runsync calls.
+# RUNPOD_ENDPOINT_ID: ID of the awaaz-p2-transcribe serverless endpoint
+#                     (printed once when the endpoint is created).
+
+RUNPOD_API_KEY=replace_with_runpod_key
+RUNPOD_ENDPOINT_ID=replace_with_endpoint_id
