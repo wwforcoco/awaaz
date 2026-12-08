@@ -156,6 +156,37 @@ export function clusterMetadata(cluster: Cluster, parentPillar: Pillar): Metadat
   };
 }
 
+/**
+ * Metadata for static pages (/pricing, /about, /contact, legal docs).
+ * Mirrors clusterMetadata's shape: canonical + OG + Twitter, no images
+ * (file conventions generate those).
+ */
+export function pageMetadata(opts: {
+  title: string;
+  description: string;
+  path: string;
+}): Metadata {
+  const url = absUrl(opts.path);
+  return {
+    title: opts.title,
+    description: opts.description,
+    alternates: { canonical: url },
+    openGraph: {
+      type: "website",
+      locale: site.locale,
+      url,
+      siteName: site.name,
+      title: opts.title,
+      description: opts.description,
+    },
+    twitter: {
+      card: "summary_large_image",
+      title: opts.title,
+      description: opts.description,
+    },
+  };
+}
+
 // Cluster URL builder — used by sitemap, internal links, and cluster page itself
 export function clusterUrl(cluster: Cluster, pillar: Pillar): string {
   // Pillar-specific URL prefix
@@ -269,11 +300,8 @@ export function softwareSchema(opts: {
       price: opts.price,
       priceCurrency: opts.priceCurrency || "USD",
     },
-    aggregateRating: {
-      "@type": "AggregateRating",
-      ratingValue: "4.8",
-      ratingCount: "12",
-    },
+    // aggregateRating deliberately omitted: Google's structured-data policies
+    // prohibit self-serving ratings the page doesn't genuinely collect.
   };
 }
 
@@ -347,7 +375,9 @@ export function buildSitemap(): SitemapEntry[] {
   }
 
   // Static pages
-  for (const path of ["/pricing", "/docs", "/blog", "/about", "/contact", "/legal/terms", "/legal/privacy"]) {
+  // Only list pages that actually exist — sitemap 404s become Search Console
+  // errors. /docs and /blog are added back when those sections ship.
+  for (const path of ["/pricing", "/about", "/contact", "/legal/terms", "/legal/privacy"]) {
     entries.push({
       url: absUrl(path),
       lastModified: today,

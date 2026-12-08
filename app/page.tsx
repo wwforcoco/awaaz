@@ -38,12 +38,12 @@ export default function HomePage() {
               Ship your first transcription job in 7 minutes.
             </p>
             <div className="mt-8 flex flex-col sm:flex-row gap-3 justify-center">
-              <Link href="/signup" className="btn btn-primary">
-                Create free account
+              <Link href="/contact" className="btn btn-primary">
+                Get early access
                 <span aria-hidden>→</span>
               </Link>
-              <Link href="/docs/quickstart" className="btn btn-dark-ghost">
-                View quickstart
+              <Link href="/transcription-api" className="btn btn-dark-ghost">
+                Explore the API
               </Link>
             </div>
             <p className="mt-6 text-xs text-white/40">

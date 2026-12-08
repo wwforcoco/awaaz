@@ -30,8 +30,8 @@ export function Header() {
         </ul>
 
         <div className="flex items-center gap-2">
-          <Link href="/docs" className="hidden sm:inline-flex btn btn-ghost text-sm">
-            Docs
+          <Link href="/transcription-api" className="hidden sm:inline-flex btn btn-ghost text-sm">
+            API
           </Link>
           <Link href="/#get-started" className="btn btn-primary text-sm">
             Get API key

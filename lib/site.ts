@@ -35,7 +35,7 @@ export const site = {
   },
   social: {
     twitter: "https://twitter.com/awaazdev",
-    github: "https://github.com/awaaz",
+    github: "https://github.com/wwforcoco/awaaz",
     linkedin: "https://linkedin.com/company/awaaz",
     youtube: "https://youtube.com/@awaaz",
   },
@@ -48,9 +48,9 @@ export const site = {
     primary: [
       { label: "Products", href: "/#products" },
       { label: "Pricing", href: "/pricing" },
-      { label: "Docs", href: "/docs" },
       { label: "Free Tools", href: "/tools" },
-      { label: "Blog", href: "/blog" },
+      { label: "API", href: "/transcription-api" },
+      // "Docs" and "Blog" return when those sections ship (no 404 nav links)
     ],
     secondary: [
       { label: "Urdu Transcription", href: "/transcribe/urdu" },

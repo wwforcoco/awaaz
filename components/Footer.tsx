@@ -76,9 +76,8 @@ export function Footer() {
               Company
             </h3>
             <ul className="space-y-2">
-              <li><Link href="/docs" className="text-sm text-white/70 hover:text-[var(--color-accent-3)]">API docs</Link></li>
+              <li><Link href="/transcription-api" className="text-sm text-white/70 hover:text-[var(--color-accent-3)]">API overview</Link></li>
               <li><Link href="/pricing" className="text-sm text-white/70 hover:text-[var(--color-accent-3)]">Pricing</Link></li>
-              <li><Link href="/blog" className="text-sm text-white/70 hover:text-[var(--color-accent-3)]">Blog</Link></li>
               <li><Link href="/about" className="text-sm text-white/70 hover:text-[var(--color-accent-3)]">About</Link></li>
               <li><Link href="/contact" className="text-sm text-white/70 hover:text-[var(--color-accent-3)]">Contact</Link></li>
               <li><a href={site.social.github} className="text-sm text-white/70 hover:text-[var(--color-accent-3)]">GitHub</a></li>
@@ -91,14 +90,13 @@ export function Footer() {
           <p className="text-xs text-white/40 leading-relaxed">
             <strong className="text-white/60">Model attribution:</strong> Awaaz serves NVIDIA Parakeet TDT 0.6B-v2
             (CC-BY-4.0), NVIDIA Canary-1B-v2 (CC-BY-4.0), OpenAI Whisper large-v3 (MIT), Google MADLAD-400 (Apache 2.0),
-            and faster-whisper (MIT). All model cards and original publications are linked in the API response metadata
-            and on the <Link href="/docs/models" className="underline">models documentation page</Link>.
+            and faster-whisper (MIT). All model cards and original publications are linked in the API response
+            metadata and on the <Link href="/about" className="underline">about page</Link>.
           </p>
           <p className="mt-3 text-xs text-white/40">
             &copy; 2026 {site.org.legalName}. All rights reserved.{" "}
             <Link href="/legal/terms" className="hover:text-white/60">Terms</Link> ·{" "}
-            <Link href="/legal/privacy" className="hover:text-white/60">Privacy</Link> ·{" "}
-            <Link href="/legal/dpa" className="hover:text-white/60">DPA</Link>
+            <Link href="/legal/privacy" className="hover:text-white/60">Privacy</Link>
           </p>
         </div>
       </div>
