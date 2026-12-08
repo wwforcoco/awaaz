@@ -6,6 +6,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       python3 python3-pip ffmpeg curl ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
+# cuDNN 9 ships via pip; make its libs discoverable for ctranslate2's dlopen,
+# alongside the host-injected NVIDIA driver libs and the image's CUDA libs.
+ENV LD_LIBRARY_PATH=/usr/local/lib/python3.10/dist-packages/nvidia/cudnn/lib:/usr/local/nvidia/lib64:/usr/local/cuda/lib64
+
 WORKDIR /app
 COPY requirements.txt .
 RUN python3 -m pip install --no-cache-dir -r requirements.txt
