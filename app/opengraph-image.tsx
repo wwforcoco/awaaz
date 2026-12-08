@@ -143,7 +143,7 @@ export default function OpengraphImage() {
             marginTop: 56,
           }}
         >
-          awaazen.com — built on Parakeet TDT · Whisper · MADLAD-400 (MIT · Apache 2.0 · CC-BY-4.0)
+          awaazen.com — serverless transcription &amp; translation API
         </div>
       </div>
     ),

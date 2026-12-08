@@ -30,10 +30,8 @@ export default function TermsPage() {
       <h2>2. The service</h2>
       <p>
         Awaaz provides speech-to-text transcription, speech-to-English translation, and real-time
-        streaming transcription via an API, running entirely on commercially-licensed open-source
-        models (NVIDIA Parakeet, NVIDIA Canary, OpenAI Whisper, Google MADLAD-400, faster-whisper).
-        While the service is in rollout, features and availability may change; published per-hour
-        prices at <a href="/pricing">awaazen.com/pricing</a> are the prices you pay.
+        streaming transcription via an API. While the service is in rollout, features and
+        availability may change; published per-hour prices at <a href="/pricing">awaazen.com/pricing</a> are the prices you pay.
       </p>
 
       <h2>3. Your audio and your rights</h2>
@@ -43,8 +41,7 @@ export default function TermsPage() {
           consent from speakers where local law requires it. Do not upload audio you have no right
           to process.
         </li>
-        <li>You retain all rights to your audio and to the transcripts and translations produced from it. We claim no ownership over your content.</li>
-        <li>We claim no ownership over model outputs either — model licenses (MIT, Apache 2.0, CC-BY-4.0) govern the models; CC-BY-4.0 attribution requirements are satisfied in API response metadata and on our site footer.</li>
+        <li>You retain all rights to your audio and to the transcripts and translations produced from it. We claim no ownership over your content, and we do not train on customer audio without explicit opt-in agreement.</li>
       </ul>
 
       <h2>4. Acceptable use</h2>
@@ -65,11 +62,10 @@ export default function TermsPage() {
 
       <h2>6. Data handling and retention</h2>
       <p>
-        Audio and transcripts are stored on Cloudflare R2 for 7 days by default so you can
+        Audio and transcripts are stored in encrypted cloud storage for 7 days by default so you can
         re-download outputs, then automatically purged. Enterprise plans may request zero-retention
-        mode, where audio is processed in memory and never persisted. Details, including
-        subprocessors (RunPod for GPU processing, Cloudflare for storage and delivery), are in the{" "}
-        <a href="/legal/privacy">privacy policy</a>.
+        mode, where audio is processed in memory and never persisted. Details, including the data
+        processors listed in the <a href="/legal/privacy">privacy policy</a>, apply.
       </p>
 
       <h2>7. Accuracy disclaimer</h2>

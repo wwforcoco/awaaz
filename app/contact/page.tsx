@@ -8,7 +8,7 @@ import { site } from "@/lib/site";
 export const metadata: Metadata = pageMetadata({
   title: "Contact Awaaz — Early Access, Support & Partnerships",
   description:
-    "Get in touch about early API access, volume pricing for call-center and media workloads, model coverage requests, or privacy questions. Email hello@awaazen.com or open a GitHub issue.",
+    "Get in touch about early API access, volume pricing for call-center and media workloads, language coverage requests, or privacy questions. Email hello@awaazen.com or open a GitHub issue.",
   path: "/contact",
 });
 
@@ -45,7 +45,7 @@ export default function ContactPage() {
           <div className="max-w-3xl">
             <span className="pill pill-accent mb-4">Contact</span>
             <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-[var(--color-ink)] text-pretty">
-              Talk to the people running the GPUs.
+              Talk to the team behind Awaaz.
             </h1>
             <p className="mt-5 text-lg text-[var(--color-muted)] leading-relaxed">
               One founder-run team, no ticket maze. We reply to email within 1-2 business days,

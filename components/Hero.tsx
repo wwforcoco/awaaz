@@ -16,7 +16,7 @@ export function Hero() {
           <div className="flex flex-wrap items-center gap-2 mb-6">
             <span className="pill pill-dark">
               <span className="h-1.5 w-1.5 rounded-full bg-[var(--color-accent-3)]" />
-              Serverless GPUs · Scale to zero · Per-second billing
+              Serverless · Scale to zero · Per-second billing
             </span>
           </div>
 
@@ -33,7 +33,7 @@ export function Hero() {
 
           {/* Subhead — value prop with numbers */}
           <p className="mt-6 text-lg text-white/80 leading-relaxed max-w-2xl">
-            Awaaz is a serverless speech-to-text and translation API built on the latest open-source models.
+            Awaaz is a serverless speech-to-text and translation API.
             <strong className="text-white font-semibold"> 1.8× cheaper than OpenAI Whisper API.</strong>{" "}
             Specialty in South-Asian languages underserved by every major provider — 350M+ speakers, no quality alternative until now.
           </p>
@@ -54,7 +54,7 @@ export function Hero() {
             {[
               { stat: "$0.20/hr", label: "English bulk transcription" },
               { stat: "$0.50/hr", label: "South-Asian premium" },
-              { stat: "3,380", label: "Parakeet RTFx (50× faster)" },
+              { stat: "3,380", label: "RTFx processing speed" },
               { stat: "$0 idle", label: "Serverless, scale-to-zero" },
             ].map((item) => (
               <div key={item.label}>

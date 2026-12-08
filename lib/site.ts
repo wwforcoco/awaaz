@@ -8,10 +8,10 @@ export const site = {
   url: "https://awaazen.com",
   tagline: "Serverless Transcription & Translation API",
   description:
-    "Awaaz is a serverless AI transcription and translation API built on open-source models (Parakeet, Whisper, MADLAD-400). Specialty in South-Asian languages: Urdu, Hindi, Punjabi, Sindhi, Pashto, Bengali. 1.8× cheaper than OpenAI Whisper API. Per-second billing, scale-to-zero.",
+    "Awaaz is a serverless AI transcription and translation API. Specialty in South-Asian languages: Urdu, Hindi, Punjabi, Sindhi, Pashto, Bengali. From $0.20/hr — per-second billing, scale-to-zero.",
   // ~158 chars — used as <meta name="description"> (Google truncates ~160)
   shortDescription:
-    "Serverless AI transcription & translation API built on open-source models. Urdu, Hindi, Punjabi specialty. From $0.20/hr — 1.8× cheaper than OpenAI Whisper.",
+    "Serverless AI transcription & translation API. Urdu, Hindi, Punjabi specialty. From $0.20/hr.",
   keywords: [
     "transcription API",
     "translation API",
@@ -29,7 +29,7 @@ export const site = {
   org: {
     legalName: "Awaaz",
     foundingDate: "2026-12-03",
-    founder: "Karachi, Pakistan",
+    founder: "Pakistan",
     email: "hello@awaazen.com",
     country: "PK",
   },

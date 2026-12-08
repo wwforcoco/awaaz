@@ -27,7 +27,7 @@ export function LanguageGrid() {
           Built for the 350M speakers every other API ignores
         </h2>
         <p className="mt-4 text-[var(--color-muted)]">
-          Whisper large-v3 covers 99 languages — but commercial APIs optimize only for the top 10.
+          Leading speech models cover 99 languages — but commercial APIs optimize only for the top 10.
           Awaaz treats Urdu, Hindi, Punjabi, Bengali, Sindhi, and Pashto as first-class.
           Each language below has a dedicated landing page with pricing, sample output, and benchmark data.
         </p>
@@ -69,7 +69,7 @@ export function LanguageGrid() {
       </div>
 
       <p className="text-xs text-[var(--color-muted)] mt-6 max-w-2xl">
-        Speaker counts: Ethnologue 2024 estimates. Language coverage based on Whisper large-v3 model card.
+        Speaker counts: Ethnologue 2024 estimates. Language coverage based on published model documentation.
         "Q1 2027" languages are technically supported by the model but not yet productized with dedicated landing pages.
       </p>
     </section>

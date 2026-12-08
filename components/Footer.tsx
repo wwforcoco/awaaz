@@ -25,10 +25,10 @@ export function Footer() {
             </Link>
             <p className="mt-4 text-sm text-white/60 max-w-xs leading-relaxed">
               Serverless transcription &amp; translation API for the 350M speakers
-              every other provider ignores. Built in Karachi, runs on RunPod + Cloudflare.
+              every other provider ignores.
             </p>
             <p className="mt-4 text-xs text-white/40">
-              {site.org.legalName} · Founded {site.org.foundingDate} · {site.org.founder}
+              {site.org.legalName} · Founded {site.org.foundingDate}
             </p>
           </div>
 

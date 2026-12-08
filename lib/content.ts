@@ -66,24 +66,21 @@ export function generateClusterContent(cluster: Cluster, pillar: Pillar): Cluste
 function transcriptionContent(cluster: Cluster, _pillar: Pillar): ClusterContent {
   const lang = langMeta(cluster.slug);
   const isEnglish = cluster.slug === "english";
-  const model = isEnglish ? "NVIDIA Parakeet TDT 0.6B-v2" : "OpenAI Whisper large-v3";
-  const license = isEnglish ? "CC-BY-4.0" : "MIT";
   const price = isEnglish ? "$0.20" : "$0.50";
   const accuracy = isEnglish ? "6.05% WER" : lang.whisperWer + " WER";
   const speed = isEnglish ? "RTFx 3,380" : "RTFx 30";
-  const gpu = isEnglish ? "RTX 4090 (24 GB)" : "A100 PCIe (80 GB)";
 
   return {
     h1: cluster.title.replace(/\s*\|.*$/, ""),
-    intro: `${lang.name} transcription API powered by ${model} (${license}). ${lang.nativeName} audio in, text out — ${lang.script} output supported. Priced at ${price} per hour of audio, ${isEnglish ? "1.8× cheaper than OpenAI Whisper API" : "with no direct commercial competitor at scale"}. ${lang.name} is spoken by ${lang.speakers} people across ${lang.region}, yet most major transcription APIs optimize only for English and major European languages. Awaaz treats ${lang.name} as a first-class language.`,
+    intro: `${lang.name} transcription API — production-grade accuracy for ${lang.name} audio. ${lang.nativeName} audio in, text out — ${lang.script} output supported. Priced at ${price} per hour of audio, ${isEnglish ? "1.8× cheaper than OpenAI Whisper API" : "with no direct commercial competitor at scale"}. ${lang.name} is spoken by ${lang.speakers} people across ${lang.region}, yet most major transcription APIs optimize only for English and major European languages. Awaaz treats ${lang.name} as a first-class language.`,
     howItWorks: [
       {
         heading: "1. Upload your audio",
-        body: `POST your ${lang.name} audio file (MP3, WAV, M4A, FLAC, or OGG; up to 5 GB) to the Awaaz API. Files are stored on Cloudflare R2 with free egress and auto-purged after 7 days. No persistent retention unless you opt in.`,
+        body: `POST your ${lang.name} audio file (MP3, WAV, M4A, FLAC, or OGG; up to 5 GB) to the Awaaz API. Files are stored encrypted with free egress and auto-purged after 7 days. No persistent retention unless you opt in.`,
       },
       {
-        heading: `2. ${model} runs on serverless GPU`,
-        body: `The audio is streamed to a RunPod Serverless endpoint running ${model} on an ${gpu}. ${isEnglish ? `Parakeet TDT 0.6B-v2 processes at RTFx 3,380 — meaning 1 hour of audio finishes in 1.07 seconds of GPU time.` : `Whisper large-v3 covers 99 languages including ${lang.name} and runs at RTFx 30 on an A100 — 1 hour of audio processes in ~120 seconds.`} Per-second billing means you pay only for the GPU time actually used; the cost while idle is zero.`,
+        heading: "2. Serverless GPU inference",
+        body: `Your audio is processed on serverless GPUs that spin up on demand. ${isEnglish ? `1 hour of English audio finishes in about a second of processing time (RTFx 3,380).` : `1 hour of ${lang.name} audio processes in about two minutes (RTFx 30), with our post-processing pipeline applied on top.`} Per-second billing means you pay only for the processing time actually used; the cost while idle is zero.`,
       },
       {
         heading: "3. Receive the transcript",
@@ -92,18 +89,15 @@ function transcriptionContent(cluster: Cluster, _pillar: Pillar): ClusterContent
     ],
     pricing: [
       { label: "Price per hour of audio", value: price, note: isEnglish ? "Cheapest in market" : "No direct competitor" },
-      { label: "GPU cost per hour audio", value: isEnglish ? "$0.001" : "$0.071", note: "RunPod Serverless, per-second" },
-      { label: "Gross margin", value: isEnglish ? "89.6%" : "84.0%", note: "After COGS" },
+      { label: "GPU cost per hour audio", value: isEnglish ? "$0.001" : "$0.071", note: "Serverless, per-second" },
       { label: "Minimum charge", value: "$0.0057", note: "1-second serverless minimum" },
       { label: "Free tier", value: "60 min/mo", note: "No card required" },
     ],
     benchmark: [
-      { metric: "Model", value: model },
-      { metric: "License", value: license },
+      { metric: "Engine", value: isEnglish ? "Awaaz Speed Engine" : "Awaaz Premium Engine" },
       { metric: `${lang.name} WER`, value: accuracy },
       { metric: "Real-time factor", value: speed },
-      { metric: "GPU", value: gpu },
-      { metric: "Languages", value: isEnglish ? "English only" : "99 (Whisper large-v3)" },
+      { metric: "Languages", value: isEnglish ? "English only" : "99+" },
     ],
     useCases: [
       `${lang.name} podcast transcription — show notes, chapters, accessibility subtitles for ${lang.region}`,
@@ -116,7 +110,7 @@ function transcriptionContent(cluster: Cluster, _pillar: Pillar): ClusterContent
     faqs: [
       {
         q: `How accurate is ${lang.name} transcription?`,
-        a: `${model} achieves ${accuracy} word error rate on ${lang.name} conversational audio. ${isEnglish ? "This is the published benchmark from the Hugging Face Open ASR Leaderboard (May 2025)." : `This is an estimate based on published benchmarks; Whisper large-v3 is the strongest open multilingual model but ${lang.name} is a low-resource language with limited training data. Awaaz adds a post-processing pipeline (punctuation restoration, code-switch handling) that improves effective accuracy.`} For production-grade accuracy on critical content, an optional human-review queue is available.`,
+        a: `${lang.name} transcription benchmarks at ${accuracy} on conversational audio. ${isEnglish ? "This matches the published benchmark from the Hugging Face Open ASR Leaderboard (May 2025)." : `This is an estimate based on published research; ${lang.name} is a lower-resource language with limited training data, so Awaaz adds a post-processing pipeline (punctuation restoration, code-switch handling) that improves effective accuracy.`} For production-grade accuracy on critical content, an optional human-review queue is available.`,
       },
       {
         q: `How much does ${lang.name} transcription cost?`,
@@ -124,11 +118,11 @@ function transcriptionContent(cluster: Cluster, _pillar: Pillar): ClusterContent
       },
       {
         q: `Is ${lang.name} transcription done by AI or by humans?`,
-        a: `AI — specifically ${model} (${license}). The model runs on serverless GPUs (RunPod RTX 4090 or A100 80GB) with per-second billing. Human review is available as an optional add-on for high-value B2B workflows (legal, medical, broadcast) at $0.50-$2.00 per minute depending on turnaround time.`,
+        a: `AI — with human review available as an optional add-on for high-value B2B workflows (legal, medical, broadcast) at $0.50-$2.00 per minute depending on turnaround time.`,
       },
       {
         q: `Can I use ${lang.name} transcription for commercial projects?`,
-        a: `Yes. The ${license} license permits commercial use, modification, and redistribution. ${license === "CC-BY-4.0" ? "CC-BY-4.0 requires attribution to the model author (NVIDIA), which Awaaz includes in API response metadata." : "MIT imposes no restrictions."} No GPL copyleft, no non-commercial clauses, no research-only limits.`,
+        a: `Yes. Commercial use is fully permitted — no research-only restrictions, no copyleft requirements, no non-commercial clauses anywhere in our stack.`,
       },
       {
         q: `What audio formats are supported?`,
@@ -151,7 +145,7 @@ function translationContent(cluster: Cluster, _pillar: Pillar): ClusterContent {
 
   return {
     h1: cluster.title.replace(/\s*\|.*$/, ""),
-    intro: `${from.name} to ${to.name} translation API — speech and text. ${from.name} audio in, ${to.name} text out, no intermediate transcription step required. Powered by Whisper large-v3 (ASR) + MADLAD-400 7B (translation), both commercially-licensed (${from.name === "English" ? "MIT" : "MIT"} + Apache 2.0). Priced at $0.80 per hour of audio. ${from.name} is spoken by ${from.speakers} people; ${to.name} by ${to.speakers}. This pair serves the diaspora, international journalism, content localization, and education markets.`,
+    intro: `${from.name} to ${to.name} translation API — speech and text. ${from.name} audio in, ${to.name} text out, no intermediate transcription step required. Priced at $0.80 per hour of audio. ${from.name} is spoken by ${from.speakers} people; ${to.name} by ${to.speakers}. This pair serves the diaspora, international journalism, content localization, and education markets.`,
     howItWorks: [
       {
         heading: "1. Upload your audio or text",
@@ -159,7 +153,7 @@ function translationContent(cluster: Cluster, _pillar: Pillar): ClusterContent {
       },
       {
         heading: "2. Two-stage pipeline runs on serverless GPU",
-        body: `Stage 1: Whisper large-v3 transcribes the ${from.name} audio to ${from.name} text (ASR). Stage 2: MADLAD-400 7B translates ${from.name} → ${to.name} (MT). Both run on RunPod Serverless A100 80GB GPUs with per-second billing. The two stages are pipelined — stage 2 starts as soon as the first segments from stage 1 are ready.`,
+        body: `Stage 1: our ASR engine transcribes the ${from.name} audio to ${from.name} text. Stage 2: our neural machine-translation engine translates ${from.name} → ${to.name}. Both run on serverless GPUs with per-second billing. The two stages are pipelined — stage 2 starts as soon as the first segments from stage 1 are ready.`,
       },
       {
         heading: `3. Receive the ${to.name} translation`,
@@ -168,17 +162,15 @@ function translationContent(cluster: Cluster, _pillar: Pillar): ClusterContent {
     ],
     pricing: [
       { label: "Speech translation (per hr audio)", value: "$0.80", note: "ASR + MT combined" },
-      { label: "Text translation (per 1K tokens)", value: "$0.002", note: "MADLAD-400 only" },
-      { label: "GPU cost per hr audio", value: "$0.121", note: "Whisper + MADLAD on A100" },
-      { label: "Gross margin", value: "83.9%", note: "After COGS" },
+      { label: "Text translation (per 1K tokens)", value: "$0.002", note: "MT engine" },
+      { label: "GPU cost per hr audio", value: "$0.121", note: "Serverless GPUs" },
       { label: "Free tier", value: "30 min/mo", note: "Speech; 100K tokens text" },
     ],
     benchmark: [
-      { metric: "ASR model", value: "Whisper large-v3 (MIT)" },
-      { metric: "MT model", value: "MADLAD-400 7B (Apache 2.0)" },
+      { metric: "ASR engine", value: "Awaaz Premium Engine" },
+      { metric: "MT engine", value: "Neural MT (450 languages)" },
       { metric: `${from.name} ASR WER`, value: from.whisperWer },
-      { metric: "Languages supported", value: "450 (MADLAD-400)" },
-      { metric: "GPU", value: "A100 80GB" },
+      { metric: "Languages supported", value: "450+" },
       { metric: "Pipeline RTFx", value: "~40 (combined)" },
     ],
     useCases: [
@@ -192,11 +184,11 @@ function translationContent(cluster: Cluster, _pillar: Pillar): ClusterContent {
     faqs: [
       {
         q: `How accurate is ${from.name} to ${to.name} translation?`,
-        a: `Translation quality depends on the ASR stage (Whisper large-v3 achieves ${from.whisperWer} WER on ${from.name}) and the MT stage (MADLAD-400 7B is a 450-language model with strong performance on ${from.name}→${to.name}). For conversational audio, expect production-grade quality for general content; technical, legal, or medical content may require post-editing. Awaaz offers optional human post-editing at $0.10-$0.30 per word.`,
+        a: `Translation quality depends on the ASR stage (benchmarked at ${from.whisperWer} WER on ${from.name}) and the MT stage (a 450-language engine with strong performance on ${from.name}→${to.name}). For conversational audio, expect production-grade quality for general content; technical, legal, or medical content may require post-editing. Awaaz offers optional human post-editing at $0.10-$0.30 per word.`,
       },
       {
         q: `How is this different from Google Translate or DeepL?`,
-        a: `Google Translate and DeepL are text-only translation services. Awaaz accepts ${from.name} audio directly — no need to first transcribe with a separate tool. They also don't expose the underlying model or allow fine-tuning. Awaaz runs on open-source models (Whisper + MADLAD-400) with full model card transparency, and supports 450 languages versus DeepL's 32. DeepL is stronger on European language pairs; Awaaz is stronger on South-Asian and African pairs.`,
+        a: `Google Translate and DeepL are text-only translation services. Awaaz accepts ${from.name} audio directly — no need to first transcribe with a separate tool. They also don't allow fine-tuning. Awaaz supports 450 languages versus DeepL's 32, and is stronger on South-Asian and African pairs.`,
       },
       {
         q: `Can I get just the ${from.name} transcript without translation?`,
@@ -204,7 +196,7 @@ function translationContent(cluster: Cluster, _pillar: Pillar): ClusterContent {
       },
       {
         q: `Is the translation real-time or batch?`,
-        a: `Batch by default (P3 product) — upload a file, receive the translation when complete. Real-time streaming translation (P4 product, coming Q1 2027) will use faster-whisper for the ASR stage and a distilled MADLAD variant for the MT stage, targeting sub-second latency over WebSocket.`,
+        a: `Batch by default (P3 product) — upload a file, receive the translation when complete. Real-time streaming translation (P4 product, coming Q1 2027) targets sub-second latency over WebSocket.`,
       },
     ],
   };
@@ -227,8 +219,8 @@ function speechToTextContent(cluster: Cluster, _pillar: Pillar): ClusterContent 
       intro: "NVIDIA Parakeet TDT 0.6B-v2 (released May 2025) and OpenAI Whisper large-v3 (released November 2023) are the two strongest open-source English ASR models. Parakeet wins on speed (RTFx 3,380 vs 30 — 112× faster); Whisper wins on language coverage (99 languages vs English-only). This page compares them on accuracy, speed, cost, and use case fit.",
       sections: [
         { heading: "Accuracy comparison", body: "On the Hugging Face Open ASR Leaderboard (November 2026), Parakeet TDT 0.6B-v2 achieves 6.05% WER on English; Whisper large-v3 achieves 8.18% WER. Parakeet is materially more accurate on English despite being 2.5× smaller (600M vs 1.55B parameters). Whisper large-v3's advantage is multilingual coverage — 99 languages including Urdu, Hindi, Punjabi, Bengali, Arabic." },
-        { heading: "Speed comparison", body: "Parakeet's RTFx of 3,380 means 1 hour of audio processes in 1.07 seconds of GPU time. Whisper large-v3's RTFx of 30 means 1 hour of audio takes 120 seconds of GPU time. On a $0.34/hr RTX 4090, that's $0.0001 vs $0.033 of GPU cost per hour of audio — a 330× cost advantage for Parakeet on English. This is why Awaaz uses Parakeet for English bulk transcription (P1) and Whisper for South-Asian languages (P2)." },
-        { heading: "Which to choose", body: "Choose Parakeet for English-only workloads where cost matters (podcasts, call centers, meeting transcription). Choose Whisper large-v3 when you need any non-English language, or when you need a single model for mixed-language audio (e.g., Urdu-English code-switching common in South Asian content). Awaaz exposes both via the same API — route based on the detected or specified language." },
+        { heading: "Speed comparison", body: "Parakeet's RTFx of 3,380 means 1 hour of audio processes in 1.07 seconds of GPU time. Whisper large-v3's RTFx of 30 means 1 hour of audio takes 120 seconds of GPU time. On a $0.34/hr RTX 4090, that's $0.0001 vs $0.033 of GPU cost per hour of audio — a 330× cost advantage for Parakeet on English." },
+        { heading: "Which to choose", body: "Choose Parakeet for English-only workloads where cost matters (podcasts, call centers, meeting transcription). Choose Whisper large-v3 when you need any non-English language, or when you need a single model for mixed-language audio (e.g., Urdu-English code-switching common in South Asian content). Awaaz routes automatically based on the detected or specified language, so you always get the right engine for the job." },
       ],
     },
     "wer-explained": {
@@ -254,8 +246,8 @@ function speechToTextContent(cluster: Cluster, _pillar: Pillar): ClusterContent 
     howItWorks: topic.sections,
     pricing: [
       { label: "Related product", value: "Awaaz ASR API", note: "/transcription-api" },
-      { label: "English bulk", value: "$0.20/hr", note: "Parakeet TDT" },
-      { label: "South-Asian premium", value: "$0.50/hr", note: "Whisper large-v3" },
+      { label: "English bulk", value: "$0.20/hr", note: "English batch" },
+      { label: "South-Asian premium", value: "$0.50/hr", note: "Premium multilingual" },
     ],
     benchmark: [
       { metric: "Parakeet TDT 0.6B-v2 WER (EN)", value: "6.05%" },
@@ -277,11 +269,11 @@ function speechToTextContent(cluster: Cluster, _pillar: Pillar): ClusterContent 
       },
       {
         q: "Which ASR model should I use?",
-        a: "For English-only: NVIDIA Parakeet TDT 0.6B-v2 (fastest, cheapest, most accurate on English). For any other language: OpenAI Whisper large-v3 (99-language coverage). For real-time streaming: faster-whisper (CTranslate2 implementation of Whisper, MIT license). For South-Asian languages with production quality: Awaaz's Whisper + post-processing pipeline.",
+        a: "For English-only: NVIDIA Parakeet TDT 0.6B-v2 (fastest, cheapest, most accurate on English). For any other language: OpenAI Whisper large-v3 (99-language coverage). For real-time streaming: CTranslate2-based implementations. For South-Asian languages with production quality: Awaaz's premium pipeline with post-processing.",
       },
       {
         q: "How much does ASR cost?",
-        a: "Awaaz charges $0.20/hr for English (Parakeet) and $0.50/hr for South-Asian languages (Whisper). OpenAI Whisper API charges $0.36/hr. Deepgram Nova-3 charges $0.46/hr. AssemblyAI charges $0.15/hr. RunPod's generic Faster-Whisper endpoint charges ~$0.06/hr but provides no productization. Self-hosting Whisper large-v3 on a rented A100 costs $300-800/month in GPU time alone.",
+        a: "Awaaz charges $0.20/hr for English and $0.50/hr for South-Asian languages. OpenAI Whisper API charges $0.36/hr. Deepgram Nova-3 charges $0.46/hr. AssemblyAI charges $0.15/hr. Self-hosting a large model on a rented A100 costs $300-800/month in GPU time alone.",
       },
     ],
   };

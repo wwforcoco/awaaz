@@ -6,7 +6,7 @@ import { site } from "@/lib/site";
 export const metadata: Metadata = pageMetadata({
   title: "Privacy Policy — Awaaz",
   description:
-    "What Awaaz collects, how your audio is processed and retained (7-day default, zero-retention option), which subprocessors touch your data (Cloudflare, RunPod), and how to exercise your rights.",
+    "What Awaaz collects, how your audio is processed and retained (7-day default, zero-retention option), who processes data on our behalf, and how to exercise your rights.",
   path: "/legal/privacy",
 });
 
@@ -20,8 +20,8 @@ export default function PrivacyPage() {
     >
       <h2>1. Who we are</h2>
       <p>
-        Awaaz (&ldquo;we&rdquo;) is a speech transcription and translation service founded in
-        Karachi, Pakistan, operating awaazen.com and the Awaaz API. For any privacy question or
+        Awaaz (&ldquo;we&rdquo;) is a speech transcription and translation service operating
+        awaazen.com and the Awaaz API. For any privacy question or
         request, email <a href={`mailto:${site.org.email}`}>{site.org.email}</a> — we answer these
         ourselves within 1-2 business days.
       </p>
@@ -33,7 +33,7 @@ export default function PrivacyPage() {
           keep your email address and the content of your message so we can reply and follow up.
         </li>
         <li>
-          <strong>Operational logs.</strong> Cloudflare, our edge provider, processes standard
+          <strong>Operational logs.</strong> Our hosting provider processes standard
           request logs (IP address, user agent, requested URL) for security and abuse prevention.
           We do not run advertising cookies or cross-site trackers on this site.
         </li>
@@ -52,13 +52,13 @@ export default function PrivacyPage() {
           without explicit, opt-in agreement.
         </li>
         <li>
-          <strong>Retention:</strong> audio and transcripts are stored on Cloudflare R2 for 7 days
-          by default so you can re-download outputs, then automatically purged. Zero-retention mode
+          <strong>Retention:</strong> audio and transcripts are stored in encrypted cloud storage
+          for 7 days by default so you can re-download outputs, then automatically purged. Zero-retention mode
           (in-memory processing, nothing persisted) is available on request for enterprise plans.
         </li>
         <li>
-          <strong>Region:</strong> R2 storage can be pinned to your region of choice; egress from
-          R2 is free, so there is no incentive for us to move your data around.
+          <strong>Region:</strong> audio storage can be pinned to your region of choice at no
+          extra cost, so there is no incentive for us to move your data around.
         </li>
       </ul>
 
@@ -82,9 +82,9 @@ export default function PrivacyPage() {
 
       <h2>6. International transfers</h2>
       <p>
-        Because our infrastructure is Cloudflare (global edge) and RunPod (GPU regions), your data
-        may be processed outside your home country. We keep audio storage region-pinnable precisely
-        so you can control where your files rest at rest.
+        Because we use global infrastructure providers, your data may be processed outside your
+        home country. We keep audio storage region-pinnable precisely so you can control where
+        your files rest at rest.
       </p>
 
       <h2>7. Changes to this policy</h2>

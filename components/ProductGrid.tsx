@@ -1,18 +1,15 @@
 /**
- * ProductGrid — the 4 Awaaz products (P1-P4) with pricing + model attribution.
- * Each card includes SoftwareApplication-relevant keywords for SEO.
+ * ProductGrid — the 4 Awaaz products (P1-P4).
+ * Customer-facing only: no stack, no licenses, no internal margin data.
  */
 const products = [
   {
     code: "P1",
     name: "English bulk transcription",
-    model: "Parakeet TDT 0.6B-v2",
-    license: "CC-BY-4.0",
     price: "$0.20",
     unit: "per hour of audio",
     accuracy: "6.05% WER",
     speed: "RTFx 3,380",
-    margin: "89.6% GM",
     desc: "Cheapest production-grade English transcription API. 1.8× cheaper than OpenAI Whisper, 2.3× cheaper than Deepgram Nova-3.",
     href: "/transcribe/english",
     badge: "Most popular",
@@ -20,27 +17,21 @@ const products = [
   {
     code: "P2",
     name: "South-Asian premium",
-    model: "Whisper large-v3",
-    license: "MIT",
     price: "$0.50",
     unit: "per hour of audio",
     accuracy: "~30-50% WER (Urdu)",
     speed: "RTFx 30",
-    margin: "84.0% GM",
     desc: "Urdu, Hindi, Punjabi, Bengali, Sindhi, Pashto. No direct competitor at scale. 30× cheaper than human transcription.",
     href: "/transcribe/urdu",
-    badge: "Moat product",
+    badge: "Highest accuracy",
   },
   {
     code: "P3",
     name: "Speech → English translation",
-    model: "Whisper + MADLAD-400",
-    license: "MIT + Apache 2.0",
     price: "$0.80",
     unit: "per hour of audio",
     accuracy: "ASR + MT combined",
     speed: "Pipeline",
-    margin: "83.9% GM",
     desc: "Urdu audio in, English text out. Built for international journalism, content localization, education. 450 language pairs.",
     href: "/translate/urdu-to-english",
     badge: "Premium",
@@ -48,15 +39,12 @@ const products = [
   {
     code: "P4",
     name: "Real-time streaming",
-    model: "faster-whisper (CTranslate2)",
-    license: "MIT",
     price: "$0.50",
     unit: "per hour connected",
     accuracy: "~8% WER (EN)",
     speed: "WebSocket",
-    margin: "92.2% GM",
     desc: "Live captions, call-center QA, meeting transcription. WebSocket streaming, billed per minute connected.",
-    href: "/docs/streaming",
+    href: "/speech-to-text/streaming-vs-batch",
     badge: "Coming Q1 2027",
   },
 ];
@@ -71,9 +59,8 @@ export function ProductGrid() {
             Priced to win English. Built to dominate South-Asian.
           </h2>
           <p className="mt-4 text-[var(--color-muted)]">
-            Every product is a different margin profile and customer. P1 is the cheap on-ramp that
-            subsidizes customer acquisition. P2 is the moat. P3 is the premium combined play. P4 is the
-            stickiest long-term contract.
+            Four products, one API key. Start with the one that fits your workload —
+            switch between batch and streaming whenever you need to.
           </p>
         </div>
 
@@ -85,7 +72,6 @@ export function ProductGrid() {
                 <span className="pill pill-accent">{p.badge}</span>
               </div>
               <h3 className="text-lg font-bold leading-tight mb-1">{p.name}</h3>
-              <p className="text-xs text-[var(--color-muted)] mb-3 font-mono">{p.model}</p>
               <p className="text-sm text-[var(--color-ink-2)] mb-4 leading-relaxed flex-1">{p.desc}</p>
 
               <div className="mb-4">
@@ -100,10 +86,6 @@ export function ProductGrid() {
                 <dd className="font-medium text-right">{p.accuracy}</dd>
                 <dt className="text-[var(--color-muted)]">Speed</dt>
                 <dd className="font-medium text-right">{p.speed}</dd>
-                <dt className="text-[var(--color-muted)]">Margin</dt>
-                <dd className="font-medium text-right text-[var(--color-success)]">{p.margin}</dd>
-                <dt className="text-[var(--color-muted)]">License</dt>
-                <dd className="font-medium text-right font-mono text-[10px]">{p.license}</dd>
               </dl>
             </div>
           ))}

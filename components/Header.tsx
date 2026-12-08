@@ -13,7 +13,6 @@ export function Header() {
             a
           </span>
           <span>awaaz</span>
-          <span className="pill pill-accent" style={{ marginLeft: 4 }}>beta</span>
         </Link>
 
         <ul className="hidden md:flex items-center gap-1">

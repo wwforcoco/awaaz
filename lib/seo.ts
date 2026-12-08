@@ -224,9 +224,6 @@ export function organizationSchema() {
     knowsAbout: [
       "Automatic Speech Recognition",
       "Neural Machine Translation",
-      "Whisper (speech model)",
-      "NVIDIA Parakeet TDT",
-      "MADLAD-400",
       "Urdu language",
       "Hindi language",
     ],

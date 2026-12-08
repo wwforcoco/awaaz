@@ -50,10 +50,10 @@ const transcriptionApi: Pillar = {
   keyword: "transcription API",
   title: "Transcription API — Serverless Speech to Text for Developers",
   description:
-    "A serverless transcription API built on Parakeet TDT and Whisper large-v3. 99 languages including Urdu, Hindi, Punjabi. Per-second billing. 1.8× cheaper than OpenAI Whisper API.",
+    "A serverless transcription API for 99 languages including Urdu, Hindi, Punjabi. Per-second billing. From $0.20/hr.",
   h1: "Transcription API for Developers Who Need Every Language",
   clusters: [
-    { slug: "urdu",            keyword: "urdu transcription",           title: "Urdu Transcription API — Whisper-Powered, Karachi-Built", intent: "transactional", difficulty: "low",  monthlyVolume: 1900, cpc: 0.80, pillar: "transcription-api" },
+    { slug: "urdu",            keyword: "urdu transcription",           title: "Urdu Transcription API — 230M Speakers, Nastaliq Output", intent: "transactional", difficulty: "low",  monthlyVolume: 1900, cpc: 0.80, pillar: "transcription-api" },
     { slug: "hindi",           keyword: "hindi transcription",          title: "Hindi Transcription API — Devanagari + Romanized Output", intent: "transactional", difficulty: "low",  monthlyVolume: 2900, cpc: 0.70, pillar: "transcription-api" },
     { slug: "punjabi",         keyword: "punjabi transcription",        title: "Punjabi Transcription API — Gurmukhi + Shahmukhi Support", intent: "transactional", difficulty: "low",  monthlyVolume: 720,  cpc: 0.60, pillar: "transcription-api" },
     { slug: "bengali",         keyword: "bengali transcription",        title: "Bengali Transcription API — Bangla ASR for Bangladeshi & Indian Audio", intent: "transactional", difficulty: "low", monthlyVolume: 590, cpc: 0.50, pillar: "transcription-api" },
@@ -61,12 +61,12 @@ const transcriptionApi: Pillar = {
     { slug: "pashto",          keyword: "pashto transcription",         title: "Pashto Transcription API — Afghan & Pakistani Audio ASR", intent: "transactional", difficulty: "low", monthlyVolume: 210, cpc: 0.50, pillar: "transcription-api" },
     { slug: "arabic",          keyword: "arabic transcription api",     title: "Arabic Transcription API — MSA + Gulf + Egyptian Dialects", intent: "transactional", difficulty: "medium", monthlyVolume: 1300, cpc: 1.10, pillar: "transcription-api" },
     { slug: "spanish",         keyword: "spanish transcription api",    title: "Spanish Transcription API — Latin American + Castilian", intent: "transactional", difficulty: "medium", monthlyVolume: 1600, cpc: 0.90, pillar: "transcription-api" },
-    { slug: "english",         keyword: "english transcription api",    title: "English Transcription API — Parakeet TDT 0.6B-v2 (89% GM)", intent: "transactional", difficulty: "high",   monthlyVolume: 4400, cpc: 2.50, pillar: "transcription-api" },
+    { slug: "english",         keyword: "english transcription api",    title: "English Transcription API — Fastest Engine, From $0.20/hr", intent: "transactional", difficulty: "high",   monthlyVolume: 4400, cpc: 2.50, pillar: "transcription-api" },
     { slug: "podcast",         keyword: "podcast transcription api",    title: "Podcast Transcription API — Show Notes, Chapters, Search", intent: "commercial", difficulty: "medium", monthlyVolume: 880, cpc: 1.40, pillar: "transcription-api" },
     { slug: "meeting",         keyword: "meeting transcription api",    title: "Meeting Transcription API — Zoom, Meet, Teams, Otter Alternative", intent: "commercial", difficulty: "medium", monthlyVolume: 720, cpc: 1.80, pillar: "transcription-api" },
     { slug: "call-center",     keyword: "call center transcription",    title: "Call Center Transcription API — QA + Compliance at Scale", intent: "commercial", difficulty: "low", monthlyVolume: 390, cpc: 2.20, pillar: "transcription-api" },
     { slug: "whisper-alternative", keyword: "whisper api alternative",  title: "Whisper API Alternative — 1.8× Cheaper, South-Asian Specialty", intent: "commercial", difficulty: "low", monthlyVolume: 210, cpc: 1.90, pillar: "transcription-api" },
-    { slug: "open-source",     keyword: "open source transcription api", title: "Open-Source Transcription API — MIT, Apache 2.0, CC-BY-4.0 Models", intent: "commercial", difficulty: "low", monthlyVolume: 170, cpc: 1.20, pillar: "transcription-api" },
+    { slug: "open-source",     keyword: "open source transcription api", title: "Open Transcription Benchmarks — Public Leaderboards & WER", intent: "commercial", difficulty: "low", monthlyVolume: 170, cpc: 1.20, pillar: "transcription-api" },
   ],
 };
 
@@ -78,8 +78,8 @@ const translationApi: Pillar = {
   keyword: "translation API",
   title: "Translation API — Speech & Text Translation for 450+ Languages",
   description:
-    "A translation API for text and speech. MADLAD-400 covers 450 languages; TranslateGemma 130. Specialty in Urdu-to-English, Hindi-to-English, Punjabi-to-English speech translation.",
-  h1: "Translation API for 450+ Languages, Built on MADLAD-400",
+    "A translation API for text and speech. 450 source languages. Specialty in Urdu-to-English, Hindi-to-English, Punjabi-to-English speech translation.",
+  h1: "Translation API for 450+ Languages, Speech or Text",
   clusters: [
     { slug: "urdu-to-english",   keyword: "urdu to english translation",   title: "Urdu to English Translation API — Speech & Text", intent: "transactional", difficulty: "low",  monthlyVolume: 5400, cpc: 0.50, pillar: "translation-api" },
     { slug: "hindi-to-english",  keyword: "hindi to english translation",  title: "Hindi to English Translation API — Speech & Text", intent: "transactional", difficulty: "low",  monthlyVolume: 8100, cpc: 0.45, pillar: "translation-api" },
@@ -88,7 +88,7 @@ const translationApi: Pillar = {
     { slug: "arabic-to-english", keyword: "arabic to english translation", title: "Arabic to English Translation API",                 intent: "transactional", difficulty: "low",  monthlyVolume: 2700, cpc: 0.80, pillar: "translation-api" },
     { slug: "spanish-to-english",keyword: "spanish to english translation",title: "Spanish to English Translation API",                intent: "transactional", difficulty: "low",  monthlyVolume: 3600, cpc: 0.70, pillar: "translation-api" },
     { slug: "speech-translation",keyword: "speech translation api",        title: "Speech Translation API — Audio In, Text Out",       intent: "commercial", difficulty: "medium", monthlyVolume: 590,  cpc: 1.50, pillar: "translation-api" },
-    { slug: "deepl-alternative", keyword: "deepl alternative",             title: "DeepL Alternative — 450 Languages, Open-Source",    intent: "commercial", difficulty: "medium", monthlyVolume: 1300, cpc: 1.10, pillar: "translation-api" },
+    { slug: "deepl-alternative", keyword: "deepl alternative",             title: "DeepL Alternative — 450 Languages, Audio In",    intent: "commercial", difficulty: "medium", monthlyVolume: 1300, cpc: 1.10, pillar: "translation-api" },
   ],
 };
 

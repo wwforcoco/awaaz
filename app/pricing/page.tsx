@@ -23,10 +23,8 @@ const products = [
     price: 0.2,
     priceLabel: "$0.20 / audio hour",
     perMinute: "≈ $0.003 / minute",
-    model: "NVIDIA Parakeet TDT 0.6B-v2",
-    license: "CC-BY-4.0",
     blurb:
-      "The fastest option for podcasts, interviews, lecture archives and call-center exports. RTFx 3,380 — a 1-hour file returns in under 30 seconds including cold start. Punctuation and paragraphing included.",
+      "The fastest option for podcasts, interviews, lecture archives and call-center exports. A 1-hour file returns in under 30 seconds including cold start, with punctuation and paragraphing included.",
     accent: false,
   },
   {
@@ -35,10 +33,8 @@ const products = [
     price: 0.5,
     priceLabel: "$0.50 / audio hour",
     perMinute: "≈ $0.008 / minute",
-    model: "OpenAI Whisper large-v3 + post-processing",
-    license: "MIT",
     blurb:
-      "For Urdu, Hindi, Punjabi, Sindhi, Pashto and Bengali audio. Adds our post-processing pipeline: punctuation restoration, numerals normalization, and Urdu-English code-switch handling that raw Whisper output lacks.",
+      "For Urdu, Hindi, Punjabi, Sindhi, Pashto and Bengali audio. Adds our post-processing pipeline: punctuation restoration, numerals normalization, and Urdu-English code-switch handling that raw ASR output lacks.",
     accent: true,
   },
   {
@@ -47,8 +43,6 @@ const products = [
     price: 0.8,
     priceLabel: "$0.80 / audio hour",
     perMinute: "≈ $0.013 / minute",
-    model: "Google MADLAD-400 7B",
-    license: "Apache 2.0",
     blurb:
       "Audio in (any of our supported languages), English text out — no intermediate transcript step required. Built for newsrooms, research teams and content localization pipelines.",
     accent: false,
@@ -59,17 +53,15 @@ const products = [
     price: 0.5,
     priceLabel: "$0.50 / connected hour",
     perMinute: "billed while connected",
-    model: "Streaming ASR over WebSocket",
-    license: "permissive-licensed stack",
     blurb:
-      "Transcribes as you speak, with median latency around 221 ms after speech ends. For live captioning, agents and voice bots. Costs more than batch because the GPU cannot scale to zero between utterances.",
+      "Transcribes as you speak, with median latency around 221 ms after speech ends. For live captioning, agents and voice bots. Costs more than batch because there is no idle time to scale away.",
     accent: false,
   },
 ];
 
 const comparisons = [
-  { provider: "Awaaz — English batch", price: "$0.20 / hr", note: "Parakeet TDT 0.6B-v2, RTFx 3,380" },
-  { provider: "Awaaz — South Asian premium", price: "$0.50 / hr", note: "Whisper large-v3 + post-processing" },
+  { provider: "Awaaz — English batch", price: "$0.20 / hr", note: "1-hour file in under 30 seconds" },
+  { provider: "Awaaz — South Asian premium", price: "$0.50 / hr", note: "premium accuracy pipeline" },
   { provider: "Awaaz — streaming", price: "$0.50 / hr", note: "~221 ms median latency" },
   { provider: "OpenAI Whisper API", price: "$0.36 / hr", note: "$0.006 / minute, published list price" },
   { provider: "Deepgram Nova-3", price: "$0.46 / hr", note: "pay-as-you-go stream/batch rate" },
@@ -125,9 +117,6 @@ export default function PricingPage() {
                 </p>
                 <p className="mt-1 text-xs text-[var(--color-muted)]">{p.perMinute}</p>
                 <p className="mt-4 text-sm leading-relaxed text-[var(--color-ink-2)]">{p.blurb}</p>
-                <p className="mt-4 text-xs text-[var(--color-muted)]">
-                  Model: {p.model} · License: {p.license}
-                </p>
               </div>
             ))}
           </div>
@@ -150,7 +139,7 @@ export default function PricingPage() {
               </li>
               <li>
                 <strong className="text-[var(--color-ink)]">Scale to zero.</strong> Batch jobs run
-                on serverless GPUs (RunPod) that spin up on demand. When nothing is processing, you
+                on serverless GPUs that spin up on demand. When nothing is processing, you
                 pay nothing — idle cost is $0.
               </li>
               <li>
@@ -159,7 +148,7 @@ export default function PricingPage() {
               </li>
               <li>
                 <strong className="text-[var(--color-ink)]">7-day output storage.</strong>{" "}
-                Transcripts and aligned segments are kept on Cloudflare R2 for 7 days so you can
+                Transcripts and aligned segments are kept for 7 days so you can
                 re-download them; enterprise plans can request zero-retention mode.
               </li>
             </ul>
@@ -203,10 +192,10 @@ export default function PricingPage() {
           <section className="dark-section bg-ink-gradient pattern-dots relative mt-14 overflow-hidden rounded-3xl">
             <div className="container-7xl relative py-12 text-center">
               <h2 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">
-                API access is rolling out now.
+                Our engine is deployed and benchmarked.
               </h2>
               <p className="mx-auto mt-4 max-w-xl text-white/70">
-                The models above are deployed and benchmarked; accounts are opening in waves.
+                API accounts are opening in waves while we scale capacity.
                 Tell us about your workload and we will prioritize your integration.
               </p>
               <div className="mt-6 flex flex-col justify-center gap-3 sm:flex-row">
