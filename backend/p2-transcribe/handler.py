@@ -40,22 +40,41 @@ DEFAULT_DEVICE = os.environ.get("AWAAZ_DEVICE", "auto")  # auto | cpu
 TEMP_PATH = "/tmp/awaaz-audio"
 
 _model = None
+_device_info = {"device": None, "cuda_devices_detected": None}
 
 
 def get_model():
-    """Load once per container; RunPod reuses warm containers between jobs."""
-    global _model
+    """Load once per container; RunPod reuses warm containers between jobs.
+
+    GPU first: if a CUDA device is visible we load on GPU and record it; if
+    CUDA init fails (e.g. cuDNN 9 missing) we degrade to CPU instead of dying,
+    and keep the failure reason in _device_info so every job output shows it.
+    """
+    global _model, _device_info
     if _model is not None:
         return _model
 
+    import ctranslate2
     from faster_whisper import WhisperModel
 
-    use_cpu = DEFAULT_DEVICE == "cpu"
-    _model = WhisperModel(
-        MODEL_SIZE,
-        device="cpu" if use_cpu else "auto",
-        compute_type="int8" if use_cpu else "float16",
-    )
+    n_gpu = ctranslate2.get_cuda_device_count()
+    _device_info = {
+        "device": "cpu",
+        "compute_type": "int8",
+        "cuda_devices_detected": n_gpu,
+        "ctranslate2_version": ctranslate2.__version__,
+        "env_device": DEFAULT_DEVICE,
+    }
+
+    if DEFAULT_DEVICE != "cpu" and n_gpu > 0:
+        try:
+            _model = WhisperModel(MODEL_SIZE, device="cuda", compute_type="float16")
+            _device_info.update(device="cuda", compute_type="float16")
+        except Exception as exc:
+            _device_info["gpu_error"] = f"{type(exc).__name__}: {exc}"
+
+    if _model is None:
+        _model = WhisperModel(MODEL_SIZE, device="cpu", compute_type="int8")
     return _model
 
 
@@ -105,6 +124,7 @@ def run(job):
             "language_probability": round(info.language_probability, 3),
             "duration": round(info.duration, 2),
             "rtfx": rtfx,
+            "device": _device_info,
             "segments": segments,
             "attribution": {
                 "model": f"OpenAI Whisper {MODEL_SIZE} via faster-whisper",
