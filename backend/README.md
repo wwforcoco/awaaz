@@ -33,7 +33,7 @@ to **public** so RunPod can pull it without registry credentials.
 
 ## Test a job (after the endpoint exists)
 
-    curl -X POST "https://api.runpod.io/v2/<ENDPOINT_ID>/runsync" \
+    curl -X POST "https://api.runpod.ai/v2/<ENDPOINT_ID>/runsync" \
       -H "Authorization: Bearer $RUNPOD_API_KEY" -H "Content-Type: application/json" \
       -d '{"input": {"audio_url": "https://example.com/sample.wav", "language": "ur"}}'
 
