@@ -15,6 +15,13 @@ COPY requirements.txt .
 RUN python3 -m pip install --no-cache-dir -r requirements.txt
 COPY handler.py .
 
+# Bake Whisper large-v3 weights into the image. Cold workers then skip the
+# ~3 GB Hugging Face download at job time (which used to exceed short per-job
+# execution timeouts) and start transcribing within seconds of boot.
+ENV HF_HOME=/app/hf-cache
+RUN python3 -c "from huggingface_hub import snapshot_download; snapshot_download('Systran/faster-whisper-large-v3')"
+ENV HF_HUB_OFFLINE=1
+
 # Boot smoke test: fail the build if the import chain the CMD relies on is broken
 RUN python3 -c "import runpod, av, handler"
 
