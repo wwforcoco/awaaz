@@ -39,6 +39,26 @@ to **public** so RunPod can pull it without registry credentials.
 
 Response carries `text`, `segments`, `rtfx`, and the model attribution block.
 
+## V1 public API (served by the Cloudflare worker)
+
+The site worker exposes the GPU endpoint publicly at `https://awaazen.com/api/transcribe`.
+Auth is a shared V1 key (`AWAAZ_API_KEY` worker secret) sent as `Authorization: Bearer <key>`.
+
+**Sync (short clips, blocks up to ~85 s):**
+
+    curl -X POST https://awaazen.com/api/transcribe \
+      -H "Authorization: Bearer $AWAAZ_API_KEY" -H "Content-Type: application/json" \
+      -d '{"audio_url": "https://example.com/sample.wav", "language": "ur", "word_timestamps": true}'
+
+**Async (hour-long audio):** add `"mode": "async"` to get `{ job_id, status, poll }`,
+then poll `GET /api/transcribe?job_id=<id>` until `status: "COMPLETED"`.
+
+Responses carry `text`, `language`, `duration`, `rtfx`, `segments`
+(each segment gains `words` when `word_timestamps: true`), and the
+`attribution` block (model + license) required for license compliance.
+Errors: `{"error": "..."}` with proper HTTP codes (401 bad key, 400 bad input,
+502/503 upstream issues).
+
 ## Handler contract
 
 Input `{ "input": { "audio_url", "language?", "model?", "word_timestamps?" } }`

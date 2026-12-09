@@ -8,6 +8,9 @@
 #                   api.runpod.io/v2/<ENDPOINT_ID>/runsync calls.
 # RUNPOD_ENDPOINT_ID: ID of the awaaz-p2-transcribe serverless endpoint
 #                     (printed once when the endpoint is created).
+# AWAAZ_API_KEY:    the key OUR customers send to /api/transcribe as
+#                   `Authorization: Bearer <AWAAZ_API_KEY>` (V1: one shared key).
 
 RUNPOD_API_KEY=replace_with_runpod_key
 RUNPOD_ENDPOINT_ID=replace_with_endpoint_id
+AWAAZ_API_KEY=replace_with_shared_customer_api_key

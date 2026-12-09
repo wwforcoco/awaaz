@@ -105,16 +105,22 @@ def run(job):
 
         model = get_model()
         t0 = time.perf_counter()
+        word_ts = bool(data.get("word_timestamps", False))
         segments_iter, info = model.transcribe(
             path,
             language=data.get("language"),
             vad_filter=True,
-            word_timestamps=bool(data.get("word_timestamps", False)),
+            word_timestamps=word_ts,
         )
-        segments = [
-            {"start": round(s.start, 2), "end": round(s.end, 2), "text": s.text.strip()}
-            for s in segments_iter
-        ]
+        segments = []
+        for s in segments_iter:
+            seg = {"start": round(s.start, 2), "end": round(s.end, 2), "text": s.text.strip()}
+            if word_ts:
+                seg["words"] = [
+                    {"start": round(w.start, 3), "end": round(w.end, 3), "word": w.word.strip()}
+                    for w in (s.words or [])
+                ]
+            segments.append(seg)
         elapsed = time.perf_counter() - t0
         rtfx = round(info.duration / elapsed, 1) if elapsed > 0 else None
 
