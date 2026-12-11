@@ -24,5 +24,15 @@
                 // Enable image optimization
                 // see https://opennext.js.org/cloudflare/howtos/image
                 "binding": "IMAGES"
-        }
+        },
+        "kv_namespaces": [
+                {
+                        "binding": "KEYS",
+                        "id": "f1cdebf0ffec4df5989057248c8be44e"
+                },
+                {
+                        "binding": "USAGE",
+                        "id": "5ba7de55e4fb4f0e8fbc6e26b3ee2768"
+                }
+        ]
 }

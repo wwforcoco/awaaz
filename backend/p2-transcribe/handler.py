@@ -6,7 +6,9 @@ RunPod serverless handler. Contract:
 
   Transcribe / audio-translate:
     Job input:  {"input": {
-                    "audio_url": "https://...",        # required, any reachable URL
+                    "audio_url": "https://...",        # required: a reachable URL OR
+                    "audio_base64": "...",            #   base64-encoded file bytes (cap 25MB)
+                    "filename": "clip.mp3",           # optional hint for audio_base64
                     "language":  "ur",                 # optional ISO-639-1 hint
                     "model":     "large-v3",           # optional: tiny|base|small|medium|large-v3
                     "word_timestamps": false,          # optional
@@ -27,6 +29,7 @@ Model attribution travels inside every API response (license compliance lives
 here, not in marketing pages).
 """
 
+import base64
 import json
 import os
 import re
@@ -181,6 +184,9 @@ def translate_text(text: str, source: str, target: str):
     }
 
 
+MAX_INLINE_BYTES = 25 * 1024 * 1024  # 25 MiB cap for base64-uploaded audio
+
+
 def download_audio(url: str) -> str:
     req = urllib.request.Request(url, headers={"User-Agent": "awaaz-worker/0.1"})
     with urllib.request.urlopen(req, timeout=120) as resp, open(TEMP_PATH, "wb") as f:
@@ -197,15 +203,33 @@ def download_audio(url: str) -> str:
     return TEMP_PATH
 
 
+def decode_audio_b64(b64: str) -> str:
+    """Decode a base64-encoded audio blob to the temp path (inline upload path).
+
+    The worker caps base64 at ~35 MB; after decode that is ~25 MB raw — fits
+    short clips comfortably. Long audio must still use audio_url + async.
+    """
+    try:
+        raw = base64.b64decode(b64, validate=True)
+    except Exception as exc:
+        raise ValueError(f"audio_base64 is not valid base64: {exc}")
+    if len(raw) > MAX_INLINE_BYTES:
+        raise ValueError(f"decoded audio exceeds {MAX_INLINE_BYTES} byte inline cap; use audio_url")
+    with open(TEMP_PATH, "wb") as f:
+        f.write(raw)
+    return TEMP_PATH
+
+
 def run(job):
     data = (job or {}).get("input") or {}
     text = data.get("text")
     audio_url = data.get("audio_url")
+    audio_b64 = data.get("audio_base64")
 
     # --- text translation path ---
     if isinstance(text, str) and text.strip():
-        if audio_url:
-            return {"error": "send either 'text' or 'audio_url', not both"}
+        if audio_url or audio_b64:
+            return {"error": "send either 'text' or 'audio_url'/'audio_base64', not both"}
         source, target = normalize_lang(data.get("source")), normalize_lang(data.get("target"))
         if not source or not target:
             return {"error": "translation needs 'source' and 'target' language codes (e.g. en, ur)"}
@@ -219,9 +243,9 @@ def run(job):
             return {"error": f"{type(exc).__name__}: {exc}"}
 
     # --- transcription / audio-translate path ---
-    if audio_url:
+    if audio_url or audio_b64:
         try:
-            path = download_audio(audio_url)
+            path = download_audio(audio_url) if audio_url else decode_audio_b64(audio_b64)
 
             model = get_model()
             t0 = time.perf_counter()
@@ -265,7 +289,7 @@ def run(job):
         except Exception as exc:  # surface errors to the caller, never crash the worker
             return {"error": f"{type(exc).__name__}: {exc}"}
 
-    return {"error": "input must contain 'audio_url' (transcription) or 'text'+'source'+'target' (translation)"}
+    return {"error": "input must contain 'audio_url' or 'audio_base64' (transcription) or 'text'+'source'+'target' (translation)"}
 
 
 if __name__ == "__main__":

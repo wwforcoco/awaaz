@@ -26,9 +26,10 @@ export default function TryPage() {
               Try transcription &amp; translation right now.
             </h1>
             <p className="mt-5 text-lg text-[var(--color-muted)] leading-relaxed">
-              Paste a public link to an audio file or type text, press one button, and get the result back —
+              Upload an audio file, paste a public link, or type text, press one button, and get the result back —
               speech-to-text, audio translated to English, and English &harr; Urdu text translation. This page
-              calls the same API your products will use — no commands, no setup.
+              calls the same API your products will use — no commands, no setup. Check your usage at{" "}
+              <a className="underline text-[var(--color-accent)]" href="/dashboard">/dashboard</a>.
             </p>
           </div>
           <TryPlayground />
