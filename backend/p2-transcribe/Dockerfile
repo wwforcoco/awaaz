@@ -4,7 +4,8 @@
 # ---- Stage 1: convert OPUS-MT models to ctranslate2 (torch CPU, discarded) ----
 FROM python:3.10-slim AS mt-builder
 
-RUN pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu \
+RUN pip install --no-cache-dir filelock typing-extensions sympy mpmath networkx jinja2 markupsafe fsspec \
+    && pip install --no-cache-dir --no-deps torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu \
     && pip install --no-cache-dir \
       ctranslate2==4.9.2 transformers==5.27.0 sentencepiece==0.2.0 huggingface_hub==0.34.4
 
