@@ -65,6 +65,10 @@ function jobInputFrom(body: Record<string, unknown>) {
     if (typeof body.word_timestamps === "boolean") {
         input.word_timestamps = body.word_timestamps;
     }
+    // Whisper task: "transcribe" (default) or "translate" (speech -> English text)
+    if (body.task === "translate" || body.task === "transcribe") {
+        input.task = body.task;
+    }
     return input;
 }
 

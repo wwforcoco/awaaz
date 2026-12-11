@@ -1,23 +1,35 @@
 """
-Awaaz P2 — South Asian premium batch transcription (faster-whisper large-v3).
+Awaaz P2 — South Asian batch transcription (faster-whisper large-v3)
+plus text translation (OPUS-MT en<->ur via ctranslate2).
 
 RunPod serverless handler. Contract:
 
-  Job input:  {"input": {
-                  "audio_url": "https://...",        # required, any reachable URL
-                  "language":  "ur",                 # optional ISO-639-1 hint
-                  "model":     "large-v3",           # optional: tiny|base|small|medium|large-v3
-                  "word_timestamps": false           # optional
-              }}
-  Job output: {"text": "...", "language": "ur", "duration": 123.4, "rtfx": 15.2,
-               "segments": [{"start", "end", "text"}], "attribution": {...}}
+  Transcribe / audio-translate:
+    Job input:  {"input": {
+                    "audio_url": "https://...",        # required, any reachable URL
+                    "language":  "ur",                 # optional ISO-639-1 hint
+                    "model":     "large-v3",           # optional: tiny|base|small|medium|large-v3
+                    "word_timestamps": false,          # optional
+                    "task": "transcribe" | "translate" # optional; translate = audio -> English text
+                }}
+    Job output: {"text": "...", "language": "ur", "duration": 123.4, "rtfx": 15.2,
+                 "segments": [{"start", "end", "text"}], "attribution": {...}, "device": {...}}
 
-Model attribution travels inside every API response (CC-BY-4.0 compliance lives
+  Translate text:
+    Job input:  {"input": {
+                    "text": "...",                     # required for translation (<= 20k chars)
+                    "source": "en", "target": "ur"     # supported pairs: en<->ur
+                }}
+    Job output: {"translated_text": "...", "source", "target", "pair", "sentences",
+                 "device": {...}, "attribution": {...}}
+
+Model attribution travels inside every API response (license compliance lives
 here, not in marketing pages).
 """
 
 import json
 import os
+import re
 import time
 import urllib.request
 
@@ -38,13 +50,36 @@ _av.open = _av_open_compat
 MODEL_SIZE = os.environ.get("AWAAZ_MODEL", "large-v3")
 DEFAULT_DEVICE = os.environ.get("AWAAZ_DEVICE", "auto")  # auto | cpu
 TEMP_PATH = "/tmp/awaaz-audio"
+MT_DIR = os.environ.get("AWAAZ_MT_DIR", "/app/models")
+MT_PAIRS = ("en-ur", "ur-en")
 
 _model = None
+_mt = {}  # pair -> {"translator", "sp_src", "sp_tgt", "device", "compute_type"}
 _device_info = {"device": None, "cuda_devices_detected": None}
+
+_SENT_SPLIT = re.compile(r"(?<=[.!?؟۔])\s+")
+
+
+def device_info():
+    """Shared observability block: GPU presence and compute environment."""
+    global _device_info
+    if _device_info.get("device") is None:
+        import ctranslate2
+
+        n_gpu = ctranslate2.get_cuda_device_count()
+        device = "cuda" if (DEFAULT_DEVICE != "cpu" and n_gpu > 0) else "cpu"
+        _device_info = {
+            "device": device,
+            "compute_type": "float16" if device == "cuda" else "int8",
+            "cuda_devices_detected": n_gpu,
+            "ctranslate2_version": ctranslate2.__version__,
+            "env_device": DEFAULT_DEVICE,
+        }
+    return _device_info
 
 
 def get_model():
-    """Load once per container; RunPod reuses warm containers between jobs.
+    """Load Whisper once per container; RunPod reuses warm containers between jobs.
 
     GPU first: if a CUDA device is visible we load on GPU and record it; if
     CUDA init fails (e.g. cuDNN 9 missing) we degrade to CPU instead of dying,
@@ -54,28 +89,96 @@ def get_model():
     if _model is not None:
         return _model
 
-    import ctranslate2
     from faster_whisper import WhisperModel
 
-    n_gpu = ctranslate2.get_cuda_device_count()
-    _device_info = {
-        "device": "cpu",
-        "compute_type": "int8",
-        "cuda_devices_detected": n_gpu,
-        "ctranslate2_version": ctranslate2.__version__,
-        "env_device": DEFAULT_DEVICE,
-    }
-
-    if DEFAULT_DEVICE != "cpu" and n_gpu > 0:
+    info = device_info()
+    if info["device"] == "cuda":
         try:
             _model = WhisperModel(MODEL_SIZE, device="cuda", compute_type="float16")
-            _device_info.update(device="cuda", compute_type="float16")
         except Exception as exc:
-            _device_info["gpu_error"] = f"{type(exc).__name__}: {exc}"
-
+            info["gpu_error"] = f"{type(exc).__name__}: {exc}"
+            info.update(device="cpu", compute_type="int8")
     if _model is None:
         _model = WhisperModel(MODEL_SIZE, device="cpu", compute_type="int8")
     return _model
+
+
+def get_mt(pair: str):
+    """Load one OPUS-MT ctranslate2 model (+ SentencePiece tokenizers) lazily.
+
+    Translation jobs never load Whisper, and transcription jobs never load
+    the MT models — cold workers only pay for the model the job needs.
+    """
+    if pair in _mt:
+        return _mt[pair]
+    if pair not in MT_PAIRS:
+        raise ValueError(f"unsupported language pair '{pair}', supported: {', '.join(MT_PAIRS)}")
+
+    import ctranslate2
+    import sentencepiece as spm
+
+    d = os.path.join(MT_DIR, pair)
+    if not os.path.exists(os.path.join(d, "model.bin")):
+        raise FileNotFoundError(f"translation model missing in image: {d}")
+
+    info = device_info()
+    device = info["device"]
+    tr = ctranslate2.Translator(
+        d, device=device, compute_type="float16" if device == "cuda" else "float32"
+    )
+    _mt[pair] = {
+        "translator": tr,
+        "sp_src": spm.SentencePieceProcessor(model_file=os.path.join(d, "source.spm")),
+        "sp_tgt": spm.SentencePieceProcessor(model_file=os.path.join(d, "target.spm")),
+    }
+    return _mt[pair]
+
+
+def normalize_lang(code: str) -> str:
+    c = (code or "").strip().lower()
+    return {
+        "english": "en", "eng": "en",
+        "urdu": "ur", "urd": "ur",
+    }.get(c, c)
+
+
+def split_sentences(text: str):
+    """OPUS-MT pairs degrade on long multi-sentence input; translate per
+    sentence and batch them (one translate_batch call, GPU batches are cheap)."""
+    parts = [p.strip() for p in _SENT_SPLIT.split(text.replace("\r", "")) if p and p.strip()]
+    return parts or [text.strip()]
+
+
+def translate_text(text: str, source: str, target: str):
+    pair = f"{source}-{target}"
+    bundle = get_mt(pair)
+    sp_src, sp_tgt, tr = bundle["sp_src"], bundle["sp_tgt"], bundle["translator"]
+
+    sentences = split_sentences(text)
+    batch = [sp_src.encode(s, out_type=str) + ["</s>"] for s in sentences]
+    t0 = time.perf_counter()
+    results = tr.translate_batch(batch, max_decoding_length=1024, beam_size=4)
+    elapsed = time.perf_counter() - t0
+
+    translated = []
+    for res in results:
+        hyp = res.hypotheses[0] if res.hypotheses else []
+        hyp = [t for t in hyp if t not in ("</s>", "<pad>", "<unk>")]
+        translated.append(sp_tgt.decode(hyp))
+
+    return {
+        "translated_text": " ".join(translated).strip(),
+        "source": source,
+        "target": target,
+        "pair": pair,
+        "sentences": len(sentences),
+        "mt_seconds": round(elapsed, 3),
+        "device": device_info(),
+        "attribution": {
+            "model": f"Helsinki-NLP/opus-mt-{pair} (OPUS-MT)",
+            "license": "Apache-2.0",
+        },
+    }
 
 
 def download_audio(url: str) -> str:
@@ -96,49 +199,73 @@ def download_audio(url: str) -> str:
 
 def run(job):
     data = (job or {}).get("input") or {}
+    text = data.get("text")
     audio_url = data.get("audio_url")
-    if not audio_url:
-        return {"error": "input.audio_url is required"}
 
-    try:
-        path = download_audio(audio_url)
+    # --- text translation path ---
+    if isinstance(text, str) and text.strip():
+        if audio_url:
+            return {"error": "send either 'text' or 'audio_url', not both"}
+        source, target = normalize_lang(data.get("source")), normalize_lang(data.get("target"))
+        if not source or not target:
+            return {"error": "translation needs 'source' and 'target' language codes (e.g. en, ur)"}
+        if len(text) > 20000:
+            return {"error": "text exceeds 20000 characters; split the job"}
+        try:
+            return translate_text(text.strip(), source, target)
+        except FileNotFoundError as exc:
+            return {"error": str(exc)}
+        except Exception as exc:  # never crash the worker
+            return {"error": f"{type(exc).__name__}: {exc}"}
 
-        model = get_model()
-        t0 = time.perf_counter()
-        word_ts = bool(data.get("word_timestamps", False))
-        segments_iter, info = model.transcribe(
-            path,
-            language=data.get("language"),
-            vad_filter=True,
-            word_timestamps=word_ts,
-        )
-        segments = []
-        for s in segments_iter:
-            seg = {"start": round(s.start, 2), "end": round(s.end, 2), "text": s.text.strip()}
-            if word_ts:
-                seg["words"] = [
-                    {"start": round(w.start, 3), "end": round(w.end, 3), "word": w.word.strip()}
-                    for w in (s.words or [])
-                ]
-            segments.append(seg)
-        elapsed = time.perf_counter() - t0
-        rtfx = round(info.duration / elapsed, 1) if elapsed > 0 else None
+    # --- transcription / audio-translate path ---
+    if audio_url:
+        try:
+            path = download_audio(audio_url)
 
-        return {
-            "text": " ".join(s["text"] for s in segments).strip(),
-            "language": info.language,
-            "language_probability": round(info.language_probability, 3),
-            "duration": round(info.duration, 2),
-            "rtfx": rtfx,
-            "device": _device_info,
-            "segments": segments,
-            "attribution": {
-                "model": f"OpenAI Whisper {MODEL_SIZE} via faster-whisper",
-                "license": "MIT",
-            },
-        }
-    except Exception as exc:  # surface errors to the caller, never crash the worker
-        return {"error": f"{type(exc).__name__}: {exc}"}
+            model = get_model()
+            t0 = time.perf_counter()
+            word_ts = bool(data.get("word_timestamps", False))
+            task = data.get("task", "transcribe")
+            if task not in ("transcribe", "translate"):
+                return {"error": "task must be 'transcribe' or 'translate'"}
+            segments_iter, info = model.transcribe(
+                path,
+                language=data.get("language"),
+                vad_filter=True,
+                word_timestamps=word_ts,
+                task=task,
+            )
+            segments = []
+            for s in segments_iter:
+                seg = {"start": round(s.start, 2), "end": round(s.end, 2), "text": s.text.strip()}
+                if word_ts:
+                    seg["words"] = [
+                        {"start": round(w.start, 3), "end": round(w.end, 3), "word": w.word.strip()}
+                        for w in (s.words or [])
+                    ]
+                segments.append(seg)
+            elapsed = time.perf_counter() - t0
+            rtfx = round(info.duration / elapsed, 1) if elapsed > 0 else None
+
+            return {
+                "text": " ".join(s["text"] for s in segments).strip(),
+                "language": info.language,
+                "language_probability": round(info.language_probability, 3),
+                "duration": round(info.duration, 2),
+                "rtfx": rtfx,
+                "task": task,
+                "device": device_info(),
+                "segments": segments,
+                "attribution": {
+                    "model": f"OpenAI Whisper {MODEL_SIZE} via faster-whisper",
+                    "license": "MIT",
+                },
+            }
+        except Exception as exc:  # surface errors to the caller, never crash the worker
+            return {"error": f"{type(exc).__name__}: {exc}"}
+
+    return {"error": "input must contain 'audio_url' (transcription) or 'text'+'source'+'target' (translation)"}
 
 
 if __name__ == "__main__":

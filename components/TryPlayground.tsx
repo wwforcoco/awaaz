@@ -7,7 +7,10 @@ const STORAGE_KEY = "awaaz_api_key";
 
 type Result = {
     text?: string;
+    translated_text?: string;
     language?: string;
+    source?: string;
+    target?: string;
     duration?: number | string;
     rtfx?: number | string;
     job_id?: string;
@@ -16,9 +19,13 @@ type Result = {
 type Phase = "idle" | "working" | "polling" | "done" | "error";
 
 export function TryPlayground() {
+    const [tab, setTab] = useState<"audio" | "text">("audio");
     const [apiKey, setApiKey] = useState("");
     const [audioUrl, setAudioUrl] = useState("");
     const [longAudio, setLongAudio] = useState(false);
+    const [audioToEnglish, setAudioToEnglish] = useState(false);
+    const [sourceText, setSourceText] = useState("");
+    const [direction, setDirection] = useState<"en-ur" | "ur-en">("en-ur");
     const [phase, setPhase] = useState<Phase>("idle");
     const [message, setMessage] = useState("");
     const [result, setResult] = useState<Result | null>(null);
@@ -50,7 +57,7 @@ export function TryPlayground() {
 
     async function poll(jobId: string) {
         setPhase("polling");
-        setMessage("GPU is transcribing your audio…");
+        setMessage("GPU is working on your job…");
         const started = Date.now();
         stopTimers();
         tickRef.current = setInterval(() => setElapsed(Math.round((Date.now() - started) / 1000)), 1000);
@@ -61,7 +68,8 @@ export function TryPlayground() {
                 });
                 const data = (await res.json()) as Result & { status?: string; error?: string };
                 if (data.error) return fail(data.error);
-                if (data.status === "COMPLETED" && data.text !== undefined) {
+                const finished = data.status === "COMPLETED" && (data.text !== undefined || data.translated_text !== undefined);
+                if (finished) {
                     stopTimers();
                     setResult(data);
                     setPhase("done");
@@ -80,32 +88,48 @@ export function TryPlayground() {
     async function submit() {
         const key = apiKey.trim();
         if (!key) return fail("Paste your Awaaz API key first.");
-        if (!audioUrl.trim()) return fail("Paste a link to an audio file first.");
-        if (!/^https?:\/\//i.test(audioUrl.trim())) return fail("The link must start with http:// or https://");
-
         window.localStorage.setItem(STORAGE_KEY, key);
+
         setResult(null);
         setMessage("");
         setElapsed(0);
-        setPhase("working");
-        setMessage("Sending audio to the GPU…");
+
+        let url: string;
+        let payload: Record<string, unknown>;
+
+        if (tab === "audio") {
+            if (!audioUrl.trim()) return fail("Paste a link to an audio file first.");
+            if (!/^https?:\/\//i.test(audioUrl.trim())) return fail("The link must start with http:// or https://");
+            url = "/api/transcribe";
+            payload = {
+                audio_url: audioUrl.trim(),
+                mode: longAudio ? "async" : "sync",
+                ...(audioToEnglish ? { task: "translate" } : {}),
+            };
+            setPhase("working");
+            setMessage(audioToEnglish ? "Translating speech to English on the GPU…" : "Sending audio to the GPU…");
+        } else {
+            if (!sourceText.trim()) return fail("Type the text you want to translate first.");
+            if (sourceText.trim().length > 10000) return fail("Text is over the 10000 character limit.");
+            const [source, target] = direction === "en-ur" ? ["en", "ur"] : ["ur", "en"];
+            url = "/api/translate";
+            payload = { text: sourceText.trim(), source, target };
+            setPhase("working");
+            setMessage("Translating on the GPU…");
+        }
 
         try {
-            const res = await fetch("/api/transcribe", {
+            const res = await fetch(url, {
                 method: "POST",
                 headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
-                body: JSON.stringify({
-                    audio_url: audioUrl.trim(),
-                    mode: longAudio ? "async" : "sync",
-                }),
+                body: JSON.stringify(payload),
             });
             const data = (await res.json()) as Result & { error?: string; status?: string };
 
             if (res.status === 401) return fail("Wrong API key. Check the key and try again.");
             if (data.error) return fail(data.error);
 
-            if (data.job_id && data.text === undefined) {
-                setResult({ job_id: data.job_id });
+            if (data.job_id && data.text === undefined && data.translated_text === undefined) {
                 poll(data.job_id);
             } else {
                 setResult(data);
@@ -118,11 +142,36 @@ export function TryPlayground() {
     }
 
     const busy = phase === "working" || phase === "polling";
+    const resultText = result?.translated_text ?? result?.text;
 
     return (
         <div className="mt-10 max-w-3xl rounded-2xl border border-[var(--color-line)] bg-[var(--color-paper-2)] p-6">
+            {/* mode tabs */}
+            <div className="flex gap-2">
+                {(
+                    [
+                        ["audio", "Transcribe audio"],
+                        ["text", "Translate text"],
+                    ] as const
+                ).map(([value, label]) => (
+                    <button
+                        key={value}
+                        type="button"
+                        onClick={() => { setTab(value); setPhase("idle"); setResult(null); setMessage(""); }}
+                        disabled={busy}
+                        className={`rounded-full px-4 py-1.5 text-sm font-semibold transition ${
+                            tab === value
+                                ? "bg-[var(--color-accent)] text-white"
+                                : "border border-[var(--color-line)] text-[var(--color-ink-2)] hover:border-[var(--color-accent)]"
+                        }`}
+                    >
+                        {label}
+                    </button>
+                ))}
+            </div>
+
             {/* Step 1 — key */}
-            <label className="block text-sm font-bold text-[var(--color-ink)]">
+            <label className="mt-6 block text-sm font-bold text-[var(--color-ink)]">
                 1. Your API key
                 <input
                     type="password"
@@ -137,37 +186,82 @@ export function TryPlayground() {
                 Saved only in this browser — never sent anywhere except Awaaz.
             </p>
 
-            {/* Step 2 — audio url */}
-            <label className="mt-6 block text-sm font-bold text-[var(--color-ink)]">
-                2. Link to an audio file (mp3, wav, m4a, video links work too)
-                <input
-                    type="url"
-                    value={audioUrl}
-                    onChange={(e) => setAudioUrl(e.target.value)}
-                    placeholder="https://example.com/podcast-episode.mp3"
-                    disabled={busy}
-                    className="mt-2 w-full rounded-lg border border-[var(--color-line)] bg-white px-3 py-2 text-sm text-[var(--color-ink)] outline-none focus:border-[var(--color-accent)]"
-                />
-            </label>
-            <div className="mt-2 flex flex-wrap items-center gap-3 text-xs">
-                <button
-                    type="button"
-                    onClick={() => setAudioUrl(SAMPLE_URL)}
-                    disabled={busy}
-                    className="underline text-[var(--color-accent)]"
-                >
-                    Use sample audio
-                </button>
-                <label className="flex items-center gap-1.5 text-[var(--color-ink-2)]">
-                    <input
-                        type="checkbox"
-                        checked={longAudio}
-                        onChange={(e) => setLongAudio(e.target.checked)}
-                        disabled={busy}
-                    />
-                    Long audio (podcast, over ~2 minutes)
-                </label>
-            </div>
+            {/* Step 2 — input */}
+            {tab === "audio" ? (
+                <>
+                    <label className="mt-6 block text-sm font-bold text-[var(--color-ink)]">
+                        2. Link to an audio file (mp3, wav, m4a, video links work too)
+                        <input
+                            type="url"
+                            value={audioUrl}
+                            onChange={(e) => setAudioUrl(e.target.value)}
+                            placeholder="https://example.com/podcast-episode.mp3"
+                            disabled={busy}
+                            className="mt-2 w-full rounded-lg border border-[var(--color-line)] bg-white px-3 py-2 text-sm text-[var(--color-ink)] outline-none focus:border-[var(--color-accent)]"
+                        />
+                    </label>
+                    <div className="mt-2 flex flex-wrap items-center gap-4 text-xs">
+                        <button
+                            type="button"
+                            onClick={() => setAudioUrl(SAMPLE_URL)}
+                            disabled={busy}
+                            className="underline text-[var(--color-accent)]"
+                        >
+                            Use sample audio
+                        </button>
+                        <label className="flex items-center gap-1.5 text-[var(--color-ink-2)]">
+                            <input
+                                type="checkbox"
+                                checked={longAudio}
+                                onChange={(e) => setLongAudio(e.target.checked)}
+                                disabled={busy}
+                            />
+                            Long audio (podcast, over ~2 minutes)
+                        </label>
+                        <label className="flex items-center gap-1.5 text-[var(--color-ink-2)]">
+                            <input
+                                type="checkbox"
+                                checked={audioToEnglish}
+                                onChange={(e) => setAudioToEnglish(e.target.checked)}
+                                disabled={busy}
+                            />
+                            Translate the speech to English
+                        </label>
+                    </div>
+                </>
+            ) : (
+                <>
+                    <label className="mt-6 block text-sm font-bold text-[var(--color-ink)]">
+                        2. Text to translate
+                        <textarea
+                            value={sourceText}
+                            onChange={(e) => setSourceText(e.target.value)}
+                            rows={4}
+                            maxLength={10000}
+                            disabled={busy}
+                            placeholder={
+                                direction === "en-ur"
+                                    ? "Type English text, e.g. Where is the nearest hospital?"
+                                    : "اردو متن یہاں لکھیں"
+                            }
+                            className="mt-2 w-full rounded-lg border border-[var(--color-line)] bg-white px-3 py-2 text-sm leading-relaxed text-[var(--color-ink)] outline-none focus:border-[var(--color-accent)]"
+                        />
+                    </label>
+                    <div className="mt-2 flex items-center gap-3 text-xs text-[var(--color-ink-2)]">
+                        <span className="font-bold text-[var(--color-ink)]">Direction:</span>
+                        <select
+                            value={direction}
+                            onChange={(e) => setDirection(e.target.value as "en-ur" | "ur-en")}
+                            disabled={busy}
+                            className="rounded-lg border border-[var(--color-line)] bg-white px-2 py-1.5 text-sm text-[var(--color-ink)]"
+                        >
+                            <option value="en-ur">English → Urdu</option>
+                            <option value="ur-en">Urdu → English</option>
+                        </select>
+                        <span>{sourceText.trim().length}/10000</span>
+                    </div>
+                </>
+            )}
 
             {/* Step 3 — go */}
             <button
@@ -176,7 +270,7 @@ export function TryPlayground() {
                 disabled={busy}
                 className="btn btn-primary mt-6 self-start text-sm disabled:opacity-60"
             >
-                {busy ? "Working…" : "Transcribe"}
+                {busy ? "Working…" : tab === "audio" ? "Transcribe" : "Translate"}
             </button>
 
             {/* status */}
@@ -198,21 +292,26 @@ export function TryPlayground() {
                 </p>
             )}
 
-            {phase === "done" && result?.text && (
+            {phase === "done" && resultText && (
                 <div className="mt-6">
                     <p className="text-sm font-bold text-[var(--color-ink)]">Result</p>
-                    <p className="mt-2 whitespace-pre-wrap rounded-lg border border-[var(--color-line)] bg-white p-4 text-sm leading-relaxed text-[var(--color-ink)]">
-                        {result.text}
+                    <p
+                        dir={result?.translated_text && direction === "en-ur" ? "rtl" : "ltr"}
+                        className="mt-2 whitespace-pre-wrap rounded-lg border border-[var(--color-line)] bg-white p-4 text-sm leading-relaxed text-[var(--color-ink)]"
+                    >
+                        {resultText}
                     </p>
                     <p className="mt-2 text-xs text-[var(--color-muted)]">
-                        language: {result.language ?? "?"} · duration: {result.duration ?? "?"}s · speed:{" "}
-                        {result.rtfx ?? "?"}x realtime {result.job_id ? `· job: ${result.job_id}` : ""}
+                        {result?.translated_text
+                            ? `${result.source} → ${result.target}`
+                            : `language: ${result?.language ?? "?"} · duration: ${result?.duration ?? "?"}s · speed: ${result?.rtfx ?? "?"}x realtime`}{" "}
+                        {result?.job_id ? `· job: ${result.job_id}` : ""}
                     </p>
                 </div>
             )}
 
             <p className="mt-6 border-t border-[var(--color-line)] pt-3 text-xs text-[var(--color-muted)]">
-                Powered by open-source OpenAI Whisper large-v3 (faster-whisper) on our own GPUs. MIT license.
+                Powered by open-source OpenAI Whisper large-v3 (MIT) and OPUS-MT (Apache-2.0) on our own GPUs.
             </p>
         </div>
     );

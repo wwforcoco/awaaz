@@ -3,3 +3,4 @@ faster-whisper==1.1.1
 huggingface_hub==0.34.4
 av==17.1.0
 nvidia-cudnn-cu12==9.10.2.21
+sentencepiece==0.2.0

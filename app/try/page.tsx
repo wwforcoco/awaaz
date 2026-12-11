@@ -23,11 +23,12 @@ export default function TryPage() {
           <div className="max-w-3xl">
             <span className="pill pill-accent mb-4">Live demo</span>
             <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-[var(--color-ink)] text-pretty">
-              Try transcription right now.
+              Try transcription &amp; translation right now.
             </h1>
             <p className="mt-5 text-lg text-[var(--color-muted)] leading-relaxed">
-              Paste a public link to an audio file, press one button, and get the text back. This page calls the
-              same API your products will use — no commands, no setup.
+              Paste a public link to an audio file or type text, press one button, and get the result back —
+              speech-to-text, audio translated to English, and English &harr; Urdu text translation. This page
+              calls the same API your products will use — no commands, no setup.
             </p>
           </div>
           <TryPlayground />
