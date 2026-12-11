@@ -143,6 +143,10 @@ export async function POST(req: NextRequest) {
         if (data.output?.error) {
             return err(`transcription failed: ${data.output.error}`, 502);
         }
+        // RunPod-level job failure (e.g. worker crashed / old handler rejected input)
+        if (data.error) {
+            return err(`RunPod job failed: ${String(data.error)}`, 502);
+        }
 
         if (async || (data.status && data.status !== "COMPLETED")) {
             return json({
@@ -195,10 +199,15 @@ export async function GET(req: NextRequest) {
             id?: string;
             status?: string;
             output?: { error?: string } & Record<string, unknown>;
+            error?: unknown;
         };
 
-        if (data.output?.error) {
-            return json({ job_id: data.id, status: data.status, error: data.output.error });
+        if (data.output?.error || data.error) {
+            return json({
+                job_id: data.id,
+                status: data.status === "COMPLETED" ? "FAILED" : data.status,
+                error: data.output?.error ?? String(data.error),
+            });
         }
 
         return json({ ...data.output, job_id: data.id, status: data.status });

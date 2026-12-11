@@ -128,10 +128,14 @@ export async function POST(req: NextRequest) {
             id?: string;
             status?: string;
             output?: { error?: string } & Record<string, unknown>;
+            error?: unknown;
         };
 
         if (data.output?.error) {
             return err(`translation failed: ${data.output.error}`, 502);
+        }
+        if (data.error) {
+            return err(`RunPod job failed: ${String(data.error)}`, 502);
         }
 
         if (async || (data.status && data.status !== "COMPLETED")) {
