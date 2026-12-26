@@ -1,8 +1,10 @@
 /**
- * Awaaz V2 text-translation API — en<->ur (same RunPod endpoint as transcription).
+ * Awaaz V2/V4 text-translation API — MADLAD-400 (45 curated languages, 400+ in
+ * the model) with OPUS-MT en<->ur fallback on the same RunPod endpoint.
  *
  *   POST /api/translate   { text, source, target, mode? }
- *                         supported pairs (V1): en<->ur
+ *                         supported languages: SUPPORTED_LANGS below (en, ur,
+ *                         hi, bn, ar, es, fr, de, zh, ja, ...)
  *                         mode: "sync" (default) | "async"
  *
  * Auth:  Authorization: Bearer <customer awaaz_sk_... key>  (looked up in KV)
@@ -16,9 +18,24 @@ import { authCustomer, json, err, runpodBase, runpodHeaders, meterUsage, putPend
 
 export const dynamic = "force-dynamic";
 
+// Must stay in sync with MADLAD_LANGS in backend/p2-transcribe/handler.py.
+const SUPPORTED_LANGS = new Set([
+    "en", "ur", "hi", "pa", "bn", "ta", "te", "ml", "kn", "mr", "gu", "si", "ne", "fa", "ps", "ar", "he", "tr",
+    "ru", "uk", "de", "fr", "es", "pt", "it", "nl", "pl", "sv", "da", "fi", "no", "el", "hu", "ro", "cs", "sk",
+    "bg", "sr", "hr", "bs", "sl", "mk", "id", "ms", "th", "vi", "zh", "ja", "ko", "sw",
+]);
+
 const LANG_ALIASES: Record<string, string> = {
     english: "en", eng: "en",
     urdu: "ur", urd: "ur",
+    hindi: "hi", punjabi: "pa", bengali: "bn", bangla: "bn",
+    tamil: "ta", telugu: "te", malayalam: "ml", kannada: "kn",
+    marathi: "mr", gujarati: "gu", sinhala: "si", nepali: "ne",
+    farsi: "fa", persian: "fa", pashto: "ps", arabic: "ar",
+    spanish: "es", french: "fr", german: "de", chinese: "zh",
+    japanese: "ja", korean: "ko", russian: "ru", portuguese: "pt",
+    italian: "it", turkish: "tr", thai: "th", vietnamese: "vi",
+    indonesian: "id", malay: "ms", dutch: "nl",
 };
 
 function normalizeLang(code: unknown): string {
@@ -45,6 +62,12 @@ export async function POST(req: NextRequest) {
     const target = normalizeLang(body.target);
     if (!source || !target) return err("source and target language codes are required (e.g. 'en', 'ur')", 400);
     if (source === target) return err("source and target must be different languages", 400);
+    if (!SUPPORTED_LANGS.has(source) || !SUPPORTED_LANGS.has(target)) {
+        return err(
+            `unsupported language (${source} or ${target}). Supported: ${[...SUPPORTED_LANGS].join(", ")}`,
+            400,
+        );
+    }
 
     // quota precheck on chars
     const used = await getMonthUsage(row!.id);

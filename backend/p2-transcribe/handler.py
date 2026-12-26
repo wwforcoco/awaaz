@@ -1,6 +1,7 @@
 """
 Awaaz P2 — South Asian batch transcription (faster-whisper large-v3)
-plus text translation (OPUS-MT en<->ur via ctranslate2).
+plus text translation (MADLAD-400-3B primary, OPUS-MT en<->ur fallback,
+both via ctranslate2).
 
 RunPod serverless handler. Contract:
 
@@ -20,10 +21,10 @@ RunPod serverless handler. Contract:
   Translate text:
     Job input:  {"input": {
                     "text": "...",                     # required for translation (<= 20k chars)
-                    "source": "en", "target": "ur"     # supported pairs: en<->ur
+                    "source": "en", "target": "ur"     # any pair within MADLAD_LANGS
                 }}
     Job output: {"translated_text": "...", "source", "target", "pair", "sentences",
-                 "device": {...}, "attribution": {...}}
+                 "mt_engine": "madlad400-3b" | "opus-mt", "device": {...}, "attribution": {...}}
 
 Model attribution travels inside every API response (license compliance lives
 here, not in marketing pages).
@@ -54,10 +55,21 @@ MODEL_SIZE = os.environ.get("AWAAZ_MODEL", "large-v3")
 DEFAULT_DEVICE = os.environ.get("AWAAZ_DEVICE", "auto")  # auto | cpu
 TEMP_PATH = "/tmp/awaaz-audio"
 MT_DIR = os.environ.get("AWAAZ_MT_DIR", "/app/models")
-MT_PAIRS = ("en-ur", "ur-en")
+MT_PAIRS = ("en-ur", "ur-en")  # OPUS-MT fallback pairs
+MADLAD_DIR = os.path.join(MT_DIR, "madlad400-3b-mt")
+
+# MADLAD-400 language codes accepted by this deployment (curated, 45 langs —
+# the underlying model itself supports 400+). Both source AND target must be
+# in this set for the madlad path; en<->ur additionally has an OPUS fallback.
+MADLAD_LANGS = frozenset("""
+    en ur hi pa bn ta te ml kn mr gu si ne fa ps ar he tr
+    ru uk de fr es pt it nl pl sv da fi no el hu ro cs sk
+    bg sr hr bs sl mk id ms th vi zh ja ko sw
+""".split())
 
 _model = None
 _mt = {}  # pair -> {"translator", "sp_src", "sp_tgt", "device", "compute_type"}
+_madlad = None  # {"translator", "sp"}
 _device_info = {"device": None, "cuda_devices_detected": None}
 
 _SENT_SPLIT = re.compile(r"(?<=[.!?؟۔])\s+")
@@ -142,7 +154,44 @@ def normalize_lang(code: str) -> str:
     return {
         "english": "en", "eng": "en",
         "urdu": "ur", "urd": "ur",
+        "hindi": "hi", "punjabi": "pa", "bengali": "bn", "bangla": "bn",
+        "tamil": "ta", "telugu": "te", "malayalam": "ml", "kannada": "kn",
+        "marathi": "mr", "gujarati": "gu", "sinhala": "si", "nepali": "ne",
+        "farsi": "fa", "persian": "fa", "pashto": "ps", "arabic": "ar",
+        "spanish": "es", "french": "fr", "german": "de", "chinese": "zh",
+        "japanese": "ja", "korean": "ko", "russian": "ru", "portuguese": "pt",
+        "italian": "it", "turkish": "tr", "thai": "th", "vietnamese": "vi",
+        "indonesian": "id", "malay": "ms", "dutch": "nl",
     }.get(c, c)
+
+
+def get_madlad():
+    """Load the MADLAD-400-3B ctranslate2 model lazily (text-translation jobs).
+
+    Weights are baked int8 (~3.3 GB). On GPU we run int8_float16 (int8 storage,
+    fp16 compute); on CPU plain int8. Missing weights raise FileNotFoundError
+    so the caller can fall back to OPUS-MT instead of failing the job.
+    """
+    global _madlad
+    if _madlad is not None:
+        return _madlad
+    if not os.path.exists(os.path.join(MADLAD_DIR, "model.bin")):
+        raise FileNotFoundError("madlad translation model missing in image")
+
+    import ctranslate2
+    import sentencepiece as spm
+
+    info = device_info()
+    tr = ctranslate2.Translator(
+        MADLAD_DIR,
+        device=info["device"],
+        compute_type="int8_float16" if info["device"] == "cuda" else "int8",
+    )
+    _madlad = {
+        "translator": tr,
+        "sp": spm.SentencePieceProcessor(model_file=os.path.join(MADLAD_DIR, "spiece.model")),
+    }
+    return _madlad
 
 
 def split_sentences(text: str):
@@ -152,7 +201,36 @@ def split_sentences(text: str):
     return parts or [text.strip()]
 
 
-def translate_text(text: str, source: str, target: str):
+def translate_madlad(text: str, source: str, target: str):
+    """MADLAD-400 path: shared SPM vocab, language tag prepended to the source
+    ("<2ur> Hello"). Same per-sentence batching as the OPUS path."""
+    bundle = get_madlad()
+    sp, tr = bundle["sp"], bundle["translator"]
+
+    sentences = split_sentences(text)
+    batch = [sp.encode(f"<2{target}> {s}", out_type=str) + ["</s>"] for s in sentences]
+    t0 = time.perf_counter()
+    results = tr.translate_batch(batch, max_decoding_length=1024, beam_size=4)
+    elapsed = time.perf_counter() - t0
+
+    translated = []
+    for res in results:
+        hyp = res.hypotheses[0] if res.hypotheses else []
+        hyp = [t for t in hyp if t not in ("</s>", "<pad>", "<unk>")]
+        translated.append(sp.decode(hyp))
+
+    return {
+        "translated_text": " ".join(translated).strip(),
+        "source": source,
+        "target": target,
+        "pair": f"{source}-{target}",
+        "sentences": len(sentences),
+        "mt_seconds": round(elapsed, 3),
+        "device": device_info(),
+    }
+
+
+def translate_opus(text: str, source: str, target: str):
     pair = f"{source}-{target}"
     bundle = get_mt(pair)
     sp_src, sp_tgt, tr = bundle["sp_src"], bundle["sp_tgt"], bundle["translator"]
@@ -182,6 +260,32 @@ def translate_text(text: str, source: str, target: str):
             "license": "Apache-2.0",
         },
     }
+
+
+def translate_text(text: str, source: str, target: str):
+    """Dispatch: MADLAD-400 primary (one model, 400+ languages), OPUS-MT
+    fallback for en<->ur when the madlad weights are missing or fail."""
+    pair = f"{source}-{target}"
+    if source in MADLAD_LANGS and target in MADLAD_LANGS:
+        try:
+            out = translate_madlad(text, source, target)
+            out["mt_engine"] = "madlad400-3b"
+            out["attribution"] = {
+                "model": "google/madlad400-3b-mt (MADLAD-400)",
+                "license": "Apache-2.0",
+            }
+            return out
+        except FileNotFoundError:
+            pass  # old image without madlad weights -> OPUS fallback below
+        except Exception as exc:
+            if pair not in MT_PAIRS:
+                return {"error": f"madlad translation failed: {type(exc).__name__}: {exc}"}
+            # en<->ur can still be served by OPUS — degrade gracefully
+            out = translate_opus(text, source, target)
+            out["mt_engine"] = "opus-mt"
+            out["fallback"] = f"madlad failed ({type(exc).__name__}: {exc}); served by OPUS-MT"
+            return out
+    return translate_opus(text, source, target)
 
 
 MAX_INLINE_BYTES = 25 * 1024 * 1024  # 25 MiB cap for base64-uploaded audio
@@ -238,7 +342,7 @@ def run(job):
         try:
             return translate_text(text.strip(), source, target)
         except FileNotFoundError as exc:
-            return {"error": str(exc)}
+            return {"error": f"unsupported language pair '{source}-{target}' and translation model missing: {exc}"}
         except Exception as exc:  # never crash the worker
             return {"error": f"{type(exc).__name__}: {exc}"}
 

@@ -18,6 +18,27 @@ type Phase = "checking" | "auth" | "keyonce" | "dashboard";
 
 const card = "rounded-xl border border-[var(--color-line)] bg-white p-5";
 
+const PLAN_CARDS = [
+    {
+        id: "free",
+        name: "Free",
+        price: "$0",
+        blurb: "600 min transcription + 50k chars translation per month",
+    },
+    {
+        id: "starter",
+        name: "Starter",
+        price: "$19",
+        blurb: "3,000 min transcription + 300k chars translation per month",
+    },
+    {
+        id: "pro",
+        name: "Pro",
+        price: "$49",
+        blurb: "10,000 min transcription + 1M chars translation per month",
+    },
+] as const;
+
 export function DashboardView() {
     const [phase, setPhase] = useState<Phase>("checking");
     const [usage, setUsage] = useState<Usage | null>(null);
@@ -27,6 +48,8 @@ export function DashboardView() {
     const [password, setPassword] = useState("");
     const [busy, setBusy] = useState(false);
     const [message, setMessage] = useState("");
+    const [notice, setNotice] = useState("");
+    const [upgrading, setUpgrading] = useState<string | null>(null);
     const [copied, setCopied] = useState(false);
 
     const loadUsage = useCallback(async () => {
@@ -41,8 +64,37 @@ export function DashboardView() {
     }, []);
 
     useEffect(() => {
+        // post-checkout landing (?upgraded=1 / ?billing=1 from Stripe redirects)
+        const params = new URLSearchParams(window.location.search);
+        if (params.get("upgraded")) setNotice("Payment complete — your new plan is active.");
+        if (params.get("billing")) setNotice("Checkout canceled — no charge was made.");
+        if (params.get("upgraded") || params.get("billing")) {
+            window.history.replaceState(null, "", window.location.pathname);
+        }
         loadUsage().catch(() => setPhase("auth"));
     }, [loadUsage]);
+
+    async function upgrade(plan: string) {
+        setUpgrading(plan);
+        setMessage("");
+        try {
+            const res = await fetch("/api/stripe/checkout", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ plan }),
+            });
+            const body = (await res.json()) as { url?: string; error?: string };
+            if (res.ok && body.url) {
+                window.location.href = body.url;
+                return;
+            }
+            setMessage(body.error ?? `checkout failed (${res.status})`);
+        } catch (e) {
+            setMessage(`checkout request failed: ${(e as Error).message}`);
+        } finally {
+            setUpgrading(null);
+        }
+    }
 
     async function copyKey(key: string) {
         try {
@@ -239,6 +291,9 @@ export function DashboardView() {
                 </button>
             </div>
 
+            {notice && (
+                <p className="rounded-lg border border-green-300 bg-green-50 px-3 py-2 text-sm text-green-800">{notice}</p>
+            )}
             {message && (
                 <p className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-700">{message}</p>
             )}
@@ -309,6 +364,55 @@ export function DashboardView() {
                     <p className="mt-1 text-2xl font-bold text-[var(--color-ink)]">${(u.cost_cents / 100).toFixed(2)}</p>
                     <p className="mt-1.5 text-xs text-[var(--color-muted)]">pay-as-you-go accrual</p>
                 </div>
+            </div>
+
+            {/* plans / billing */}
+            <div className={card}>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                        <p className="text-sm font-bold text-[var(--color-ink)]">Plan &amp; billing</p>
+                        <p className="mt-1 text-xs text-[var(--color-muted)]">
+                            Current plan: <span className="font-semibold text-[var(--color-ink-2)]">
+                                {usage!.plan === "payg" ? "Free" : PLAN_CARDS.find((p) => p.id === usage!.plan)?.name ?? usage!.plan}
+                            </span> · quotas apply per calendar month
+                        </p>
+                    </div>
+                </div>
+                <div className="mt-4 grid gap-3 sm:grid-cols-3">
+                    {PLAN_CARDS.map((p) => {
+                        const current = usage!.plan === p.id || (p.id === "free" && (usage!.plan === "payg" || !PLAN_CARDS.some((x) => x.id === usage!.plan)));
+                        return (
+                            <div
+                                key={p.id}
+                                className={`rounded-lg border p-4 ${current ? "border-[var(--color-accent)]" : "border-[var(--color-line)]"}`}
+                            >
+                                <div className="flex items-baseline justify-between">
+                                    <p className="text-sm font-bold text-[var(--color-ink)]">{p.name}</p>
+                                    <p className="text-sm font-semibold text-[var(--color-ink-2)]">
+                                        {p.price}<span className="text-xs font-normal text-[var(--color-muted)]">/mo</span>
+                                    </p>
+                                </div>
+                                <p className="mt-1.5 text-xs leading-relaxed text-[var(--color-muted)]">{p.blurb}</p>
+                                {current ? (
+                                    <p className="mt-3 text-xs font-semibold text-[var(--color-accent)]">Current plan</p>
+                                ) : (
+                                    <button
+                                        type="button"
+                                        onClick={() => upgrade(p.id)}
+                                        disabled={upgrading !== null}
+                                        className="btn btn-primary mt-3 w-full text-xs disabled:opacity-60"
+                                    >
+                                        {upgrading === p.id ? "Opening Stripe…" : p.id === "free" ? "Downgrade" : "Upgrade"}
+                                    </button>
+                                )}
+                            </div>
+                        );
+                    })}
+                </div>
+                <p className="mt-3 text-xs text-[var(--color-muted)]">
+                    Upgrades open a secure Stripe Checkout and activate instantly via webhook. Downgrades apply at the end
+                    of the billing period when the subscription is canceled.
+                </p>
             </div>
 
             {/* quickstart */}

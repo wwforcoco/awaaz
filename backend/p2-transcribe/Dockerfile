@@ -1,4 +1,4 @@
-# Awaaz P2 — Whisper large-v3 transcription + OPUS-MT en<->ur translation worker
+# Awaaz P2 — Whisper large-v3 transcription + MADLAD-400-3B / OPUS-MT translation worker
 # CUDA 12 + cuDNN9 base image (faster-whisper/CTranslate2 requirement)
 
 # ---- Stage 1: convert OPUS-MT models to ctranslate2 (torch CPU, discarded) ----
@@ -9,7 +9,7 @@ FROM python:3.12-slim AS mt-builder
 RUN pip install --no-cache-dir filelock typing-extensions sympy mpmath networkx jinja2 markupsafe fsspec \
     && pip install --no-cache-dir --no-deps torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu \
     && pip install --no-cache-dir \
-      ctranslate2==4.9.2 transformers==5.27.0 sentencepiece==0.2.0 huggingface_hub==2.7.0
+      ctranslate2==4.9.2 transformers==5.27.0 sentencepiece==0.2.0 huggingface_hub==2.7.0 accelerate
 
 COPY mt-build-models.py .
 RUN python3 mt-build-models.py /out
@@ -41,9 +41,11 @@ ENV HF_HOME=/app/hf-cache
 RUN python3 -c "from huggingface_hub import snapshot_download; snapshot_download('Systran/faster-whisper-large-v3')"
 ENV HF_HUB_OFFLINE=1
 
-# Boot smoke test: fail the build if the import chain or the translation
-# models are broken. Runs on CPU (fp32) inside the builder-free final image.
-RUN python3 -c "import runpod, av, handler; out = handler.translate_text('Hello, how are you?', 'en', 'ur'); assert out['translated_text'], 'mt smoke failed'; print('mt smoke:', out['translated_text'][:60])"
+# Boot smoke test: fail the build if the import chain, the madlad engine, or
+# the OPUS fallback are broken. Runs on CPU (int8) inside the final image.
+# The Lahore check is the regression that motivated MADLAD: OPUS-MT used to
+# mistranslate "Lahore" — madlad400-3b must render it as لاہور.
+RUN python3 -c "import runpod, av, handler; out = handler.translate_text('Hello, how are you?', 'en', 'ur'); assert out['translated_text'], 'mt smoke failed'; assert out.get('mt_engine') == 'madlad400-3b', 'expected madlad engine, got: ' + str(out.get('mt_engine')); print('mt smoke (madlad):', out['translated_text'][:60]); lahore = handler.translate_text('Lahore is a big city in Pakistan.', 'en', 'ur'); print('lahore:', lahore['translated_text'][:80]); assert 'لاہور' in lahore['translated_text'], 'Lahore mistranslated: ' + lahore['translated_text']; fallback = handler.translate_opus('How are you?', 'en', 'ur'); assert fallback['translated_text'], 'opus fallback failed'; print('opus fallback:', fallback['translated_text'][:40])"
 
 # RunPod serverless entrypoint provided by the runpod package
 CMD ["python3", "-u", "-c", "import runpod; import handler; runpod.serverless.start({'handler': handler.run})"]

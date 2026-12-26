@@ -65,6 +65,8 @@ type EnvBag = {
     AWAAZ_ADMIN_KEY?: string;
     RUNPOD_API_KEY?: string;
     RUNPOD_ENDPOINT_ID?: string;
+    STRIPE_SECRET_KEY?: string;
+    STRIPE_WEBHOOK_SECRET?: string;
 };
 
 export function env(): EnvBag {
@@ -427,6 +429,35 @@ export async function getKeyById(keyId: string): Promise<KeyRow | null> {
         return JSON.parse(raw) as KeyRow;
     } catch {
         return null;
+    }
+}
+
+/** Overwrite a key row in place (quota/plan changes from billing + admin). */
+export async function saveKeyRow(row: KeyRow): Promise<void> {
+    const ns = env().KEYS;
+    if (!ns) return;
+    const hash = await ns.get(`id:${row.id}`);
+    if (!hash) return;
+    await ns.put(`k:${hash}`, JSON.stringify(row));
+}
+
+/** Set an account's plan and raise/lower its key quotas (Stripe webhooks call this). */
+export async function updateUserPlan(
+    email: string,
+    plan: string,
+    minutesQuota: number,
+    charsQuota: number,
+): Promise<void> {
+    const user = await getUser(email);
+    if (!user) return;
+    user.plan = plan;
+    await env().USERS!.put(`user:${email}`, JSON.stringify(user));
+    const row = await getKeyById(user.key_id);
+    if (row && row.status === "active") {
+        row.plan = plan;
+        row.monthly_minutes_quota = minutesQuota;
+        row.monthly_chars_quota = charsQuota;
+        await saveKeyRow(row);
     }
 }
 
