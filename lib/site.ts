@@ -50,6 +50,7 @@ export const site = {
       { label: "Pricing", href: "/pricing" },
       { label: "Free Tools", href: "/tools" },
       { label: "API", href: "/transcription-api" },
+      { label: "Dashboard", href: "/dashboard" },
       // "Docs" and "Blog" return when those sections ship (no 404 nav links)
     ],
     secondary: [

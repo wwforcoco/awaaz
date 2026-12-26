@@ -32,7 +32,7 @@ export function Header() {
           <Link href="/transcription-api" className="hidden sm:inline-flex btn btn-ghost text-sm">
             API
           </Link>
-          <Link href="/#get-started" className="btn btn-primary text-sm">
+          <Link href="/dashboard" className="btn btn-primary text-sm">
             Get API key
           </Link>
           {/* Mobile menu — <details> pattern, zero JavaScript (keeps the page fully server-rendered) */}

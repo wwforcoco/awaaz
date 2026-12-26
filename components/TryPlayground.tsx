@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from "react";
 
 const SAMPLE_URL = "https://github.com/ggerganov/whisper.cpp/raw/master/samples/jfk.wav";
 const STORAGE_KEY = "awaaz_api_key";
-const MAX_FILE_BYTES = 25 * 1024 * 1024; // matches worker + GPU handler inline cap
+const INLINE_MAX_BYTES = 25 * 1024 * 1024; // inline base64 cap (fast path)
+const MAX_FILE_BYTES = 95 * 1024 * 1024; // bigger files stream to R2, then async
 
 type Result = {
     text?: string;
@@ -78,7 +79,7 @@ export function TryPlayground() {
             return;
         }
         if (file.size > MAX_FILE_BYTES) {
-            fail(`File is ${(file.size / 1024 / 1024).toFixed(1)}MB. Inline upload caps at 25MB — for long audio, paste a URL and tick "Long audio".`);
+            fail(`File is ${(file.size / 1024 / 1024).toFixed(0)}MB. The upload cap is 95MB.`);
             return;
         }
         setAudioFile(file);
@@ -134,16 +135,41 @@ export function TryPlayground() {
         if (tab === "audio") {
             if (audioFile) {
                 try {
-                    const b64 = await readFileAsB64(audioFile);
-                    url = "/api/transcribe";
-                    payload = {
-                        audio_base64: b64,
-                        filename: audioFile.name,
-                        mode: "sync",
-                        ...(audioToEnglish ? { task: "translate" } : {}),
-                    };
                     setPhase("working");
-                    setMessage(audioToEnglish ? "Translating your file's speech to English…" : "Sending your file to the GPU…");
+                    if (audioFile.size <= INLINE_MAX_BYTES) {
+                        const b64 = await readFileAsB64(audioFile);
+                        url = "/api/transcribe";
+                        payload = {
+                            audio_base64: b64,
+                            filename: audioFile.name,
+                            mode: "sync",
+                            ...(audioToEnglish ? { task: "translate" } : {}),
+                        };
+                        setMessage(audioToEnglish ? "Translating your file's speech to English…" : "Sending your file to the GPU…");
+                    } else {
+                        // big file: stream to storage first, then transcribe by URL + async
+                        setMessage(`Uploading ${(audioFile.size / 1024 / 1024).toFixed(0)}MB to storage…`);
+                        const up = await fetch("/api/upload", {
+                            method: "POST",
+                            headers: {
+                                Authorization: `Bearer ${key}`,
+                                "X-Filename": audioFile.name,
+                                "Content-Type": audioFile.type || "application/octet-stream",
+                            },
+                            body: audioFile,
+                        });
+                        const upBody = (await up.json()) as { audio_url?: string; error?: string };
+                        if (!up.ok || !upBody.audio_url) {
+                            return fail(upBody.error ?? `Upload failed (${up.status}).`);
+                        }
+                        url = "/api/transcribe";
+                        payload = {
+                            audio_url: upBody.audio_url,
+                            mode: "async",
+                            ...(audioToEnglish ? { task: "translate" } : {}),
+                        };
+                        setMessage("File stored. Sending to the GPU (async — polls automatically)…");
+                    }
                 } catch (e) {
                     return fail(`Could not read file: ${(e as Error).message}`);
                 }
@@ -267,13 +293,15 @@ export function TryPlayground() {
                             <div>
                                 <p className="text-sm font-semibold text-[var(--color-ink)]">{audioFile.name}</p>
                                 <p className="text-xs text-[var(--color-muted)]">
-                                    {(audioFile.size / 1024 / 1024).toFixed(2)}MB · click to change
+                                    {(audioFile.size / 1024 / 1024).toFixed(2)}MB ·{" "}
+                                    {audioFile.size > INLINE_MAX_BYTES ? "big file — streams to storage, async" : "inline upload"} ·{" "}
+                                    click to change
                                 </p>
                             </div>
                         ) : (
                             <div>
                                 <p className="text-sm font-semibold text-[var(--color-ink)]">Drop an audio file here, or click to choose</p>
-                                <p className="text-xs text-[var(--color-muted)]">mp3, wav, m4a, mp4… up to 25MB</p>
+                                <p className="text-xs text-[var(--color-muted)]">mp3, wav, m4a, mp4… up to 95MB (hour-long files OK)</p>
                             </div>
                         )}
                     </div>

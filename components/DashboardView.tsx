@@ -1,10 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
-
-const STORAGE_KEY = "awaaz_api_key";
+import { useCallback, useEffect, useState } from "react";
 
 type Usage = {
+    email: string | null;
     key_prefix: string;
     label: string;
     plan: string;
@@ -15,129 +14,316 @@ type Usage = {
     month: string;
 };
 
-export function DashboardView() {
-    const [apiKey, setApiKey] = useState("");
-    const [data, setData] = useState<Usage | null>(null);
-    const [phase, setPhase] = useState<"idle" | "loading" | "error">("idle");
-    const [message, setMessage] = useState("");
+type Phase = "checking" | "auth" | "keyonce" | "dashboard";
 
-    useEffect(() => {
-        const saved = window.localStorage.getItem(STORAGE_KEY);
-        if (saved) setApiKey(saved);
+const card = "rounded-xl border border-[var(--color-line)] bg-white p-5";
+
+export function DashboardView() {
+    const [phase, setPhase] = useState<Phase>("checking");
+    const [usage, setUsage] = useState<Usage | null>(null);
+    const [freshKey, setFreshKey] = useState<string | null>(null);
+    const [authMode, setAuthMode] = useState<"login" | "signup">("signup");
+    const [email, setEmail] = useState("");
+    const [password, setPassword] = useState("");
+    const [busy, setBusy] = useState(false);
+    const [message, setMessage] = useState("");
+    const [copied, setCopied] = useState(false);
+
+    const loadUsage = useCallback(async () => {
+        setMessage("");
+        const res = await fetch("/api/usage", { cache: "no-store" });
+        if (res.ok) {
+            setUsage((await res.json()) as Usage);
+            setPhase("dashboard");
+        } else {
+            setPhase("auth");
+        }
     }, []);
 
-    async function load() {
-        const key = apiKey.trim();
-        if (!key) {
-            setPhase("error");
-            setMessage("Paste your API key first.");
-            return;
-        }
-        window.localStorage.setItem(STORAGE_KEY, key);
-        setPhase("loading");
-        setMessage("");
+    useEffect(() => {
+        loadUsage().catch(() => setPhase("auth"));
+    }, [loadUsage]);
+
+    async function copyKey(key: string) {
         try {
-            const res = await fetch("/api/usage", { headers: { Authorization: `Bearer ${key}` } });
-            const body = (await res.json()) as Usage & { error?: string };
-            if (res.status === 401) {
-                setPhase("error");
-                setMessage("Invalid or revoked API key.");
-                setData(null);
-                return;
-            }
-            if (body.error) {
-                setPhase("error");
-                setMessage(body.error);
-                setData(null);
-                return;
-            }
-            setData(body);
-            setPhase("idle");
-        } catch (e) {
-            setPhase("error");
-            setMessage(`Request failed: ${(e as Error).message}`);
+            await navigator.clipboard.writeText(key);
+            setCopied(true);
+            setTimeout(() => setCopied(false), 2000);
+        } catch {
+            /* clipboard blocked */
         }
     }
 
-    const u = data?.usage_this_month;
-    const q = data?.quotas;
-    const r = data?.remaining;
+    async function submitAuth(e: React.FormEvent) {
+        e.preventDefault();
+        setBusy(true);
+        setMessage("");
+        try {
+            const endpoint = authMode === "signup" ? "/api/auth/signup" : "/api/auth/login";
+            const res = await fetch(endpoint, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ email: email.trim(), password }),
+            });
+            const body = (await res.json()) as { error?: string; key?: string; email?: string };
+            if (!res.ok) {
+                setMessage(body.error ?? `failed (${res.status})`);
+                return;
+            }
+            setPassword("");
+            if (authMode === "signup" && body.key) {
+                setFreshKey(body.key);
+                setPhase("keyonce");
+            } else {
+                await loadUsage();
+            }
+        } catch (e) {
+            setMessage(`request failed: ${(e as Error).message}`);
+        } finally {
+            setBusy(false);
+        }
+    }
+
+    async function regenerate() {
+        if (!window.confirm("Regenerate your API key? The old key stops working immediately.")) return;
+        setBusy(true);
+        setMessage("");
+        try {
+            const res = await fetch("/api/auth/regenerate", { method: "POST" });
+            const body = (await res.json()) as { error?: string; key?: string };
+            if (!res.ok) {
+                setMessage(body.error ?? `failed (${res.status})`);
+                return;
+            }
+            setFreshKey(body.key ?? null);
+            setPhase("keyonce");
+        } finally {
+            setBusy(false);
+        }
+    }
+
+    async function logout() {
+        await fetch("/api/auth/logout", { method: "POST" });
+        setUsage(null);
+        setPhase("auth");
+        setAuthMode("login");
+    }
+
+    // ---- phase: checking ----
+    if (phase === "checking") {
+        return <div className={`${card} mt-10 max-w-3xl text-sm text-[var(--color-muted)]`}>Loading your dashboard…</div>;
+    }
+
+    // ---- phase: key-once (after signup or regenerate) ----
+    if (phase === "keyonce" && freshKey) {
+        return (
+            <div className={`${card} mt-10 max-w-3xl`}>
+                <p className="text-sm font-bold text-[var(--color-ink)]">Your new API key</p>
+                <p className="mt-1 text-xs text-red-600 font-semibold">
+                    Copy it now — for security it is shown only this once.
+                </p>
+                <div className="mt-3 flex items-stretch gap-2">
+                    <code className="flex-1 overflow-x-auto rounded-lg border border-[var(--color-line)] bg-[var(--color-paper-2)] px-3 py-3 font-mono text-sm text-[var(--color-ink)]">
+                        {freshKey}
+                    </code>
+                    <button
+                        type="button"
+                        onClick={() => copyKey(freshKey)}
+                        className="btn btn-primary whitespace-nowrap text-sm"
+                    >
+                        {copied ? "Copied" : "Copy"}
+                    </button>
+                </div>
+                <p className="mt-3 text-xs text-[var(--color-muted)]">
+                    Use it as <code className="font-mono">Authorization: Bearer &lt;key&gt;</code> on /api/transcribe and
+                    /api/translate.
+                </p>
+                <button
+                    type="button"
+                    onClick={async () => {
+                        setFreshKey(null);
+                        await loadUsage();
+                    }}
+                    className="btn btn-primary mt-5 text-sm"
+                >
+                    Go to my dashboard
+                </button>
+            </div>
+        );
+    }
+
+    // ---- phase: auth (sign in / create account) ----
+    if (phase === "auth") {
+        return (
+            <div className={`${card} mt-10 max-w-md`}>
+                <div className="flex gap-2">
+                    {(
+                        [
+                            ["signup", "Create account"],
+                            ["login", "Sign in"],
+                        ] as const
+                    ).map(([value, label]) => (
+                        <button
+                            key={value}
+                            type="button"
+                            onClick={() => { setAuthMode(value); setMessage(""); }}
+                            className={`rounded-full px-4 py-1.5 text-sm font-semibold transition ${
+                                authMode === value
+                                    ? "bg-[var(--color-accent)] text-white"
+                                    : "border border-[var(--color-line)] text-[var(--color-ink-2)] hover:border-[var(--color-accent)]"
+                            }`}
+                        >
+                            {label}
+                        </button>
+                    ))}
+                </div>
+                <form onSubmit={submitAuth} className="mt-5 space-y-4">
+                    <label className="block text-sm font-bold text-[var(--color-ink)]">
+                        Email
+                        <input
+                            type="email"
+                            required
+                            value={email}
+                            onChange={(e) => setEmail(e.target.value)}
+                            placeholder="you@company.com"
+                            className="mt-1.5 w-full rounded-lg border border-[var(--color-line)] bg-white px-3 py-2 text-sm text-[var(--color-ink)] outline-none focus:border-[var(--color-accent)]"
+                        />
+                    </label>
+                    <label className="block text-sm font-bold text-[var(--color-ink)]">
+                        Password {authMode === "signup" && <span className="font-normal text-[var(--color-muted)]">(min 8 characters)</span>}
+                        <input
+                            type="password"
+                            required
+                            minLength={authMode === "signup" ? 8 : 1}
+                            value={password}
+                            onChange={(e) => setPassword(e.target.value)}
+                            placeholder="••••••••"
+                            className="mt-1.5 w-full rounded-lg border border-[var(--color-line)] bg-white px-3 py-2 text-sm text-[var(--color-ink)] outline-none focus:border-[var(--color-accent)]"
+                        />
+                    </label>
+                    {message && (
+                        <p className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-700">{message}</p>
+                    )}
+                    <button type="submit" disabled={busy} className="btn btn-primary w-full text-sm disabled:opacity-60">
+                        {busy ? "Working…" : authMode === "signup" ? "Create account & get API key" : "Sign in"}
+                    </button>
+                </form>
+                <p className="mt-4 text-xs text-[var(--color-muted)]">
+                    {authMode === "signup"
+                        ? "Creating an account issues your personal awaaz_sk_ API key instantly — 600 transcription minutes + 50,000 translation characters per month included."
+                        : "Signing in shows your API key and live usage."}
+                </p>
+            </div>
+        );
+    }
+
+    // ---- phase: dashboard ----
+    const u = usage!.usage_this_month;
+    const q = usage!.quotas;
+    const r = usage!.remaining;
+    const minPct = q.monthly_minutes_quota > 0 ? Math.min(100, (u.minutes / q.monthly_minutes_quota) * 100) : 0;
+    const charPct = q.monthly_chars_quota > 0 ? Math.min(100, (u.chars / q.monthly_chars_quota) * 100) : 0;
 
     return (
-        <div className="mt-10 max-w-3xl rounded-2xl border border-[var(--color-line)] bg-[var(--color-paper-2)] p-6">
-            <label className="block text-sm font-bold text-[var(--color-ink)]">
-                Your API key
-                <input
-                    type="password"
-                    value={apiKey}
-                    onChange={(e) => setApiKey(e.target.value)}
-                    placeholder="awaaz_sk_…"
-                    className="mt-2 w-full rounded-lg border border-[var(--color-line)] bg-white px-3 py-2 font-mono text-sm text-[var(--color-ink)] outline-none focus:border-[var(--color-accent)]"
-                />
-            </label>
-            <button
-                type="button"
-                onClick={load}
-                disabled={phase === "loading"}
-                className="btn btn-primary mt-4 self-start text-sm disabled:opacity-60"
-            >
-                {phase === "loading" ? "Loading…" : "Show my usage"}
-            </button>
-
-            {phase === "error" && (
-                <p className="mt-4 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-700">{message}</p>
-            )}
-
-            {data && (
-                <div className="mt-6 space-y-4">
-                    <div className="rounded-lg border border-[var(--color-line)] bg-white p-4">
-                        <div className="flex flex-wrap items-baseline justify-between gap-2">
-                            <p className="text-sm font-bold text-[var(--color-ink)]">{data.label}</p>
-                            <span className="rounded-full bg-[var(--color-paper)] px-2 py-0.5 text-xs text-[var(--color-muted)]">
-                                {data.key_prefix}… · {data.plan} · {data.status}
-                            </span>
-                        </div>
-                        <p className="mt-1 text-xs text-[var(--color-muted)]">Billing month: {data.month}</p>
-                    </div>
-
-                    <div className="grid gap-3 sm:grid-cols-2">
-                        <Stat
-                            label="Audio transcribed"
-                            value={`${(u?.minutes ?? 0).toFixed(2)} min`}
-                            sub={
-                                q && q.monthly_minutes_quota > 0
-                                    ? `of ${q.monthly_minutes_quota} min · ${r?.minutes != null ? r.minutes.toFixed(1) : "∞"} left`
-                                    : "unlimited plan"
-                            }
-                        />
-                        <Stat
-                            label="Text translated"
-                            value={`${u?.chars ?? 0} chars`}
-                            sub={
-                                q && q.monthly_chars_quota > 0
-                                    ? `of ${q.monthly_chars_quota} chars · ${r?.chars ?? "∞"} left`
-                                    : "unlimited plan"
-                            }
-                        />
-                        <Stat label="Requests this month" value={`${u?.requests ?? 0}`} sub={`rate cap ${q?.rate_limit_per_min ?? "?"}/min`} />
-                        <Stat label="Metered cost" value={`$${((u?.cost_cents ?? 0) / 100).toFixed(2)}`} sub="pay-as-you-go accrual" />
-                    </div>
-
+        <div className="mt-10 max-w-3xl space-y-5">
+            {/* header row */}
+            <div className={`${card} flex flex-wrap items-center justify-between gap-3`}>
+                <div>
+                    <p className="text-lg font-bold text-[var(--color-ink)]">{usage!.email ?? usage!.label}</p>
                     <p className="text-xs text-[var(--color-muted)]">
-                        Usage is updated after each job completes. Async jobs are billed when the GPU finishes.
+                        {usage!.plan} plan · billing month {usage!.month} · account in good standing
                     </p>
                 </div>
-            )}
-        </div>
-    );
-}
+                <button type="button" onClick={logout} className="btn text-sm border border-[var(--color-line)]">
+                    Sign out
+                </button>
+            </div>
 
-function Stat({ label, value, sub }: { label: string; value: string; sub: string }) {
-    return (
-        <div className="rounded-lg border border-[var(--color-line)] bg-white p-4">
-            <p className="text-xs font-semibold uppercase tracking-wide text-[var(--color-muted)]">{label}</p>
-            <p className="mt-1 text-xl font-bold text-[var(--color-ink)]">{value}</p>
-            <p className="mt-1 text-xs text-[var(--color-muted)]">{sub}</p>
+            {message && (
+                <p className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-700">{message}</p>
+            )}
+
+            {/* API key card */}
+            <div className={card}>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                        <p className="text-sm font-bold text-[var(--color-ink)]">API key</p>
+                        <p className="mt-1 font-mono text-sm text-[var(--color-ink-2)]">{usage!.key_prefix}…</p>
+                    </div>
+                    <button
+                        type="button"
+                        onClick={regenerate}
+                        disabled={busy}
+                        className="btn text-sm border border-[var(--color-line)] disabled:opacity-60"
+                    >
+                        Regenerate key
+                    </button>
+                </div>
+                <p className="mt-2 text-xs text-[var(--color-muted)]">
+                    The full key was shown once when it was created. Lost it? Regenerate — the old key stops working
+                    immediately.
+                </p>
+            </div>
+
+            {/* usage stats */}
+            <div className="grid gap-4 sm:grid-cols-2">
+                <div className={card}>
+                    <p className="text-xs font-semibold uppercase tracking-wide text-[var(--color-muted)]">Audio transcribed</p>
+                    <p className="mt-1 text-2xl font-bold text-[var(--color-ink)]">{u.minutes.toFixed(2)} min</p>
+                    {q.monthly_minutes_quota > 0 ? (
+                        <>
+                            <div className="mt-2 h-2 w-full rounded-full bg-[var(--color-paper-2)]">
+                                <div className="h-2 rounded-full bg-[var(--color-accent)]" style={{ width: `${minPct}%` }} />
+                            </div>
+                            <p className="mt-1.5 text-xs text-[var(--color-muted)]">
+                                {minPct.toFixed(0)}% of {q.monthly_minutes_quota} min · {r.minutes != null ? r.minutes.toFixed(1) : "∞"} left
+                            </p>
+                        </>
+                    ) : (
+                        <p className="mt-1.5 text-xs text-[var(--color-muted)]">no cap on this plan</p>
+                    )}
+                </div>
+                <div className={card}>
+                    <p className="text-xs font-semibold uppercase tracking-wide text-[var(--color-muted)]">Text translated</p>
+                    <p className="mt-1 text-2xl font-bold text-[var(--color-ink)]">{u.chars.toLocaleString()} chars</p>
+                    {q.monthly_chars_quota > 0 ? (
+                        <>
+                            <div className="mt-2 h-2 w-full rounded-full bg-[var(--color-paper-2)]">
+                                <div className="h-2 rounded-full bg-[var(--color-accent)]" style={{ width: `${charPct}%` }} />
+                            </div>
+                            <p className="mt-1.5 text-xs text-[var(--color-muted)]">
+                                {charPct.toFixed(0)}% of {q.monthly_chars_quota.toLocaleString()} · {r.chars?.toLocaleString() ?? "∞"} left
+                            </p>
+                        </>
+                    ) : (
+                        <p className="mt-1.5 text-xs text-[var(--color-muted)]">no cap on this plan</p>
+                    )}
+                </div>
+                <div className={card}>
+                    <p className="text-xs font-semibold uppercase tracking-wide text-[var(--color-muted)]">Requests this month</p>
+                    <p className="mt-1 text-2xl font-bold text-[var(--color-ink)]">{u.requests}</p>
+                    <p className="mt-1.5 text-xs text-[var(--color-muted)]">rate cap {q.rate_limit_per_min}/min</p>
+                </div>
+                <div className={card}>
+                    <p className="text-xs font-semibold uppercase tracking-wide text-[var(--color-muted)]">Metered cost</p>
+                    <p className="mt-1 text-2xl font-bold text-[var(--color-ink)]">${(u.cost_cents / 100).toFixed(2)}</p>
+                    <p className="mt-1.5 text-xs text-[var(--color-muted)]">pay-as-you-go accrual</p>
+                </div>
+            </div>
+
+            {/* quickstart */}
+            <div className={card}>
+                <p className="text-sm font-bold text-[var(--color-ink)]">Quick start</p>
+                <pre className="mt-3 overflow-x-auto rounded-lg border border-[var(--color-line)] bg-[var(--color-paper-2)] p-3 font-mono text-xs leading-relaxed text-[var(--color-ink)]">{`curl -X POST https://awaazen.com/api/transcribe \\
+  -H "Authorization: Bearer YOUR_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{"audio_url": "https://example.com/recording.mp3"}'`}</pre>
+                <div className="mt-3 flex flex-wrap gap-4 text-xs">
+                    <a className="underline text-[var(--color-accent)]" href="/try">Test in the browser</a>
+                    <a className="underline text-[var(--color-accent)]" href="/transcription-api">Transcription docs</a>
+                    <a className="underline text-[var(--color-accent)]" href="/translation-api">Translation docs</a>
+                </div>
+            </div>
         </div>
     );
 }

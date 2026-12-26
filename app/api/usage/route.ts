@@ -1,18 +1,20 @@
 /**
- * Customer self-service: see your own usage + quotas for the current month.
+ * Customer self-service: your own usage + quotas for the current month.
+ * Works with BOTH auth methods:
+ *   - dashboard session cookie (browser), or
+ *   - Authorization: Bearer <customer awaaz_sk_... key> (scripts)
  *
- *   GET /api/usage    Auth: Bearer <customer awaaz_sk_... key>
- *                    -> { key_prefix, label, plan, quotas, usage_this_month,
- *                         remaining: {minutes, chars} }
+ *   GET /api/usage -> { email?, key_prefix, label, plan, quotas,
+ *                       usage_this_month, remaining, month }
  */
 
 import { NextRequest } from "next/server";
-import { authCustomer, json, err, getMonthUsage } from "@/lib/auth";
+import { authAny, json, getMonthUsage } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
-    const { row, response } = await authCustomer(req);
+    const { row, user, response } = await authAny(req);
     if (response) return response;
 
     const r = row!;
@@ -22,6 +24,7 @@ export async function GET(req: NextRequest) {
         chars: r.monthly_chars_quota > 0 ? Math.max(0, r.monthly_chars_quota - usage.chars) : null,
     };
     return json({
+        email: user?.email ?? null,
         key_prefix: r.key_prefix,
         label: r.label,
         plan: r.plan,

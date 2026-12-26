@@ -33,6 +33,16 @@
                 {
                         "binding": "USAGE",
                         "id": "5ba7de55e4fb4f0e8fbc6e26b3ee2768"
+                },
+                {
+                        "binding": "USERS",
+                        "id": "a2c6be56741c45faaafbfd79a4657f66"
+                }
+        ],
+        "r2_buckets": [
+                {
+                        "binding": "UPLOADS",
+                        "bucket_name": "awaaz-uploads"
                 }
         ]
 }

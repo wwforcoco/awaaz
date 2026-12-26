@@ -52,9 +52,16 @@ type KvLike = {
     delete(key: string): Promise<void>;
 };
 
+type R2Like = {
+    put(key: string, value: ReadableStream | ArrayBuffer | string, options?: unknown): Promise<unknown>;
+    get(key: string): Promise<{ body: ReadableStream; httpMetadata?: { contentType?: string }; customMetadata?: Record<string, string> } | null>;
+};
+
 type EnvBag = {
     KEYS?: KvLike;
     USAGE?: KvLike;
+    USERS?: KvLike;
+    UPLOADS?: R2Like;
     AWAAZ_ADMIN_KEY?: string;
     RUNPOD_API_KEY?: string;
     RUNPOD_ENDPOINT_ID?: string;
@@ -292,4 +299,204 @@ export function runpodHeaders(): Record<string, string> {
         Authorization: `Bearer ${env().RUNPOD_API_KEY ?? ""}`,
         "Content-Type": "application/json",
     };
+}
+
+// ---- customer accounts (email + password) ----
+// USERS KV namespace:
+//   user:<email>   -> JSON UserRow
+//   sess:<token>   -> JSON {email}, TTL 30d (cookie session)
+
+export const SESSION_COOKIE = "awaaz_sess";
+const SESSION_TTL = 30 * 24 * 3600;
+// PBKDF2-SHA256, 25k iterations — ~5-10ms native CPU, safe on Workers free
+// plan; raise to 100k+ once on Workers Paid.
+const PBKDF2_ITERATIONS = 25_000;
+
+export type UserRow = {
+    email: string;
+    pass: string; // pbkdf2$iters$salt_b64$hash_b64
+    created_at: number;
+    key_id: string;
+    key_prefix: string;
+    plan: string;
+    status: "active" | "disabled";
+};
+
+function toB64(bytes: Uint8Array): string {
+    let s = "";
+    for (const b of bytes) s += String.fromCharCode(b);
+    return btoa(s);
+}
+
+function fromB64(s: string): Uint8Array {
+    const bin = atob(s);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+}
+
+function bytesToHex(bytes: Uint8Array): string {
+    return Array.from(bytes)
+        .map((b) => b.toString(16).padStart(2, "0"))
+        .join("");
+}
+
+async function pbkdf2(password: string, salt: Uint8Array, iterations: number): Promise<Uint8Array> {
+    const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
+    const bits = await crypto.subtle.deriveBits(
+        { name: "PBKDF2", hash: "SHA-256", salt: salt as BufferSource, iterations },
+        key,
+        256,
+    );
+    return new Uint8Array(bits);
+}
+
+export async function hashPassword(password: string): Promise<string> {
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    const hash = await pbkdf2(password, salt, PBKDF2_ITERATIONS);
+    return `pbkdf2$${PBKDF2_ITERATIONS}$${toB64(salt)}$${toB64(hash)}`;
+}
+
+export async function verifyPassword(password: string, stored: string): Promise<boolean> {
+    const [scheme, itersStr, saltB64, hashB64] = stored.split("$");
+    if (scheme !== "pbkdf2" || !saltB64 || !hashB64) return false;
+    const got = await pbkdf2(password, fromB64(saltB64), parseInt(itersStr, 10) || PBKDF2_ITERATIONS);
+    const want = fromB64(hashB64);
+    if (got.length !== want.length) return false;
+    let diff = 0;
+    for (let i = 0; i < got.length; i++) diff |= got[i] ^ want[i];
+    return diff === 0;
+}
+
+export async function getUser(email: string): Promise<UserRow | null> {
+    const ns = env().USERS;
+    if (!ns) return null;
+    const raw = await ns.get(`user:${email}`);
+    if (!raw) return null;
+    try {
+        return JSON.parse(raw) as UserRow;
+    } catch {
+        return null;
+    }
+}
+
+export async function createUserAccount(
+    email: string,
+    password: string,
+): Promise<{ user: UserRow; fullKey: string }> {
+    const ns = env().USERS;
+    if (!ns) throw new Error("USERS namespace not bound");
+    const { row, fullKey } = await createKey({ label: email });
+    const user: UserRow = {
+        email,
+        pass: await hashPassword(password),
+        created_at: Date.now(),
+        key_id: row.id,
+        key_prefix: row.key_prefix,
+        plan: row.plan,
+        status: "active",
+    };
+    await ns.put(`user:${email}`, JSON.stringify(user));
+    return { user, fullKey };
+}
+
+export async function regenerateUserKey(user: UserRow): Promise<{ user: UserRow; fullKey: string }> {
+    const old = await getKeyById(user.key_id);
+    await revokeKey(user.key_id);
+    const { row, fullKey } = await createKey({
+        label: user.email,
+        plan: old?.plan,
+        monthly_minutes_quota: old?.monthly_minutes_quota,
+        monthly_chars_quota: old?.monthly_chars_quota,
+        rate_limit_per_min: old?.rate_limit_per_min,
+    });
+    user.key_id = row.id;
+    user.key_prefix = row.key_prefix;
+    await env().USERS!.put(`user:${user.email}`, JSON.stringify(user));
+    return { user, fullKey };
+}
+
+export async function getKeyById(keyId: string): Promise<KeyRow | null> {
+    const ns = env().KEYS;
+    if (!ns) return null;
+    const hash = await ns.get(`id:${keyId}`);
+    if (!hash) return null;
+    const raw = await ns.get(`k:${hash}`);
+    if (!raw) return null;
+    try {
+        return JSON.parse(raw) as KeyRow;
+    } catch {
+        return null;
+    }
+}
+
+// ---- sessions (cookie-based) ----
+
+export async function createSession(email: string): Promise<string> {
+    const ns = env().USERS;
+    if (!ns) throw new Error("USERS namespace not bound");
+    const token = bytesToHex(crypto.getRandomValues(new Uint8Array(32)));
+    await ns.put(`sess:${token}`, JSON.stringify({ email }), { expirationTtl: SESSION_TTL });
+    return token;
+}
+
+export function sessionCookieHeader(token: string): string {
+    return `${SESSION_COOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${SESSION_TTL}`;
+}
+
+export function clearSessionCookieHeader(): string {
+    return `${SESSION_COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0`;
+}
+
+export async function getSessionEmail(req: Request): Promise<string | null> {
+    const cookie = req.headers.get("cookie") ?? "";
+    const m = cookie.match(new RegExp(`(?:^|;\\\\s*)${SESSION_COOKIE}=([A-Za-z0-9]+)`));
+    if (!m) return null;
+    const ns = env().USERS;
+    if (!ns) return null;
+    const raw = await ns.get(`sess:${m[1]}`);
+    if (!raw) return null;
+    try {
+        return (JSON.parse(raw) as { email: string }).email;
+    } catch {
+        return null;
+    }
+}
+
+export async function destroySession(req: Request): Promise<void> {
+    const cookie = req.headers.get("cookie") ?? "";
+    const m = cookie.match(new RegExp(`(?:^|;\\\\s*)${SESSION_COOKIE}=([A-Za-z0-9]+)`));
+    if (!m) return;
+    await env().USERS?.delete(`sess:${m[1]}`);
+}
+
+/** Authenticate via Bearer API key OR dashboard session cookie. */
+export async function authAny(req: Request): Promise<{
+    row: KeyRow | null;
+    user: UserRow | null;
+    response?: ReturnType<typeof err>;
+}> {
+    const token = bearerToken(req);
+    if (token) {
+        const row = await getKeyRow(token);
+        if (!row) return { row: null, user: null, response: err("unauthorized: invalid or revoked API key", 401) };
+        return { row, user: null };
+    }
+    const email = await getSessionEmail(req);
+    if (!email) {
+        return {
+            row: null,
+            user: null,
+            response: err("unauthorized: sign in at /dashboard or send 'Authorization: Bearer <your-awaaz-api-key>'", 401),
+        };
+    }
+    const user = await getUser(email);
+    if (!user || user.status !== "active") {
+        return { row: null, user: null, response: err("unauthorized: account not found", 401) };
+    }
+    const row = await getKeyById(user.key_id);
+    if (!row || row.status !== "active") {
+        return { row: null, user, response: err("unauthorized: API key revoked — regenerate it in the dashboard", 401) };
+    }
+    return { row, user };
 }
