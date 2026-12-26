@@ -10,6 +10,7 @@ save an fp16 copy (~6 GB), then convert THAT to ct2 int8 (~3.3 GB on disk).
 Runs in the builder stage only (torch CPU); the runtime image carries
 ctranslate2 + sentencepiece but no torch.
 """
+import json
 import os
 import shutil
 import subprocess
@@ -47,7 +48,7 @@ for pair in PAIRS:
 if not os.path.exists(os.path.join(MADLAD_OUT, "model.bin")):
     print(f"== converting {MADLAD} to ctranslate2 int8 (via fp16 staging)")
     import torch
-    from transformers import AutoModelForSeq2SeqLM
+    from transformers import AutoModelForSeq2SeqLM, AutoTokenizer
 
     if not os.path.exists(os.path.join(FP16_STAGING, "config.json")):
         model = AutoModelForSeq2SeqLM.from_pretrained(
@@ -55,6 +56,16 @@ if not os.path.exists(os.path.join(MADLAD_OUT, "model.bin")):
         )
         model.save_pretrained(FP16_STAGING)
         del model
+
+    # The tokenizer MUST be staged next to the weights. Without tokenizer files
+    # the ct2 converter synthesizes a garbage vocabulary and the decoder emits
+    # <extra_id_NNN> sentinel loops (CI smoke failure 2026-12-26). use_fast=False
+    # -> slow T5Tokenizer -> the converter derives its vocabulary from
+    # spiece.model, which is also the file the runtime encodes/decodes with.
+    if not os.path.exists(os.path.join(FP16_STAGING, "spiece.model")):
+        AutoTokenizer.from_pretrained(MADLAD, use_fast=False).save_pretrained(FP16_STAGING)
+    print("fp16 staging:", sorted(os.listdir(FP16_STAGING)))
+
     subprocess.run(
         ["ct2-transformers-converter", "--model", FP16_STAGING,
          "--output_dir", MADLAD_OUT, "--quantization", "int8"],
@@ -70,6 +81,17 @@ if not os.path.exists(os.path.join(MADLAD_OUT, "spiece.model")):
 
     p = hf_hub_download(MADLAD, "spiece.model")
     shutil.copy(p, os.path.join(MADLAD_OUT, "spiece.model"))
+
+# Vocabulary sanity gate — a wrong vocab produced sentinel garbage that only
+# surfaced 10 minutes later in the runtime-stage smoke; assert here instead.
+with open(os.path.join(MADLAD_OUT, "shared_vocabulary.json")) as f:
+    _voc = json.load(f)
+_vocab_tokens = list(_voc)  # works for list (values) and dict (keys)
+assert "<2ur>" in _vocab_tokens and "<2en>" in _vocab_tokens, \
+    f"madlad vocab is wrong — language tags missing (size={len(_vocab_tokens)}, " \
+    f"sample={_vocab_tokens[:8]})"
+assert not _vocab_tokens[0].startswith("<extra_id_"), "madlad vocab looks like sentinel garbage"
+print(f"madlad vocab ok: {len(_vocab_tokens)} entries, language tags present")
 print("madlad400-3b-mt ->", sorted(os.listdir(MADLAD_OUT)))
 
 print("model staging complete")

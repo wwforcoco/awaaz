@@ -219,6 +219,12 @@ def translate_madlad(text: str, source: str, target: str):
         hyp = [t for t in hyp if t not in ("</s>", "<pad>", "<unk>")]
         translated.append(sp.decode(hyp))
 
+    # Degenerate-output guard: sentinel loops mean a vocab/weights mismatch
+    # (broken conversion) — raise so the caller falls back to OPUS for en<->ur
+    # instead of returning garbage.
+    if translated and sum(1 for s in translated if "<extra_id_" in s) > len(translated) / 2:
+        raise RuntimeError("madlad produced degenerate sentinel output (vocab mismatch)")
+
     return {
         "translated_text": " ".join(translated).strip(),
         "source": source,
