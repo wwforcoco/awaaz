@@ -8,13 +8,15 @@
  *                         mode: "sync" (default) | "async"
  *
  * Auth:  Authorization: Bearer <customer awaaz_sk_... key>  (looked up in KV)
+ * Rate limit: fixed-window per-minute counter (key's rate_limit_per_min) —
+ *             429 + Retry-After when exceeded.
  * Metering: bills characters (source text length) — sync on response, async on
  *           poll COMPLETED via a pending record.
  * Poll async jobs via GET /api/transcribe?job_id=... (shared poll route).
  */
 
 import { NextRequest } from "next/server";
-import { authCustomer, json, err, runpodBase, runpodHeaders, meterUsage, putPending, getMonthUsage, checkQuota } from "@/lib/auth";
+import { authCustomer, json, err, runpodBase, runpodHeaders, meterUsage, putPending, getMonthUsage, checkQuota, checkRateLimit } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
@@ -52,6 +54,17 @@ export async function POST(req: NextRequest) {
         body = (await req.json()) as Record<string, unknown>;
     } catch {
         return err("invalid JSON body", 400);
+    }
+
+    // per-minute burst protection (before any upstream spend)
+    const rl = await checkRateLimit(row!.id, row!.rate_limit_per_min);
+    if (!rl.ok) {
+        return err(
+            `rate limit exceeded (${row!.rate_limit_per_min} requests/min) — retry in ${rl.retryAfter}s`,
+            429,
+            { retry_after: rl.retryAfter },
+            { "Retry-After": String(rl.retryAfter) },
+        );
     }
 
     const text = typeof body.text === "string" ? body.text.trim() : "";

@@ -27,6 +27,7 @@ export function AdminView() {
     const [newMinutes, setNewMinutes] = useState("600");
     const [newChars, setNewChars] = useState("50000");
     const [createdKey, setCreatedKey] = useState<string | null>(null);
+    const [resetLink, setResetLink] = useState<{ email: string; url: string } | null>(null);
 
     useEffect(() => {
         const saved = window.sessionStorage.getItem(STORE);
@@ -97,6 +98,26 @@ export function AdminView() {
         }
     }
 
+    async function makeResetLink(label: string) {
+        setBusy(true);
+        setMessage("");
+        try {
+            const res = await fetch("/api/auth/reset-link", {
+                method: "POST",
+                headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminKey}` },
+                body: JSON.stringify({ email: label.trim().toLowerCase() }),
+            });
+            const body = (await res.json()) as { reset_url?: string; error?: string };
+            if (!res.ok) {
+                setMessage(body.error ?? `failed (${res.status})`);
+                return;
+            }
+            setResetLink({ email: label, url: body.reset_url ?? "" });
+        } finally {
+            setBusy(false);
+        }
+    }
+
     if (!unlocked) {
         return (
             <div className={`${card} mt-10 max-w-md`}>
@@ -141,6 +162,33 @@ export function AdminView() {
                     <button type="button" onClick={() => setCreatedKey(null)} className="btn text-sm mt-2 border border-[var(--color-line)]">
                         Dismiss
                     </button>
+                </div>
+            )}
+
+            {resetLink && (
+                <div className={card}>
+                    <p className="text-sm font-bold text-[var(--color-ink)]">
+                        Password reset link for <span className="font-mono">{resetLink.email}</span> — send it to them now
+                    </p>
+                    <p className="mt-1 text-xs text-[var(--color-muted)]">
+                        Valid 1 hour, single use. Customer sets a new password; all their sessions are logged out. Their API
+                        key and quotas are untouched.
+                    </p>
+                    <code className="mt-2 block overflow-x-auto rounded-lg border border-[var(--color-line)] bg-[var(--color-paper-2)] px-3 py-2 font-mono text-xs">
+                        {resetLink.url}
+                    </code>
+                    <div className="mt-2 flex gap-2">
+                        <button
+                            type="button"
+                            onClick={() => navigator.clipboard?.writeText(resetLink.url).catch(() => {})}
+                            className="btn text-sm border border-[var(--color-line)]"
+                        >
+                            Copy link
+                        </button>
+                        <button type="button" onClick={() => setResetLink(null)} className="btn text-sm border border-[var(--color-line)]">
+                            Dismiss
+                        </button>
+                    </div>
                 </div>
             )}
 
@@ -221,14 +269,24 @@ export function AdminView() {
                                 </td>
                                 <td className="py-3">
                                     {k.status === "active" && (
-                                        <button
-                                            type="button"
-                                            onClick={() => revoke(k.id)}
-                                            disabled={busy}
-                                            className="text-xs font-semibold text-red-600 underline disabled:opacity-50"
-                                        >
-                                            Revoke
-                                        </button>
+                                        <div className="flex flex-col gap-1">
+                                            <button
+                                                type="button"
+                                                onClick={() => revoke(k.id)}
+                                                disabled={busy}
+                                                className="text-xs font-semibold text-red-600 underline disabled:opacity-50"
+                                            >
+                                                Revoke
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => makeResetLink(k.label)}
+                                                disabled={busy}
+                                                className="text-xs font-semibold text-[var(--color-accent)] underline disabled:opacity-50"
+                                            >
+                                                Reset pw
+                                            </button>
+                                        </div>
                                     )}
                                 </td>
                             </tr>

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 
 type Usage = {
     email: string | null;
+    email_verified: boolean | null;
     key_prefix: string;
     label: string;
     plan: string;
@@ -13,6 +14,8 @@ type Usage = {
     remaining: { minutes: number | null; chars: number | null };
     month: string;
 };
+
+type HistoryMonth = { month: string; minutes: number; chars: number; requests: number; cost_cents: number };
 
 type Phase = "checking" | "auth" | "keyonce" | "dashboard";
 
@@ -51,6 +54,10 @@ export function DashboardView() {
     const [notice, setNotice] = useState("");
     const [upgrading, setUpgrading] = useState<string | null>(null);
     const [copied, setCopied] = useState(false);
+    const [history, setHistory] = useState<HistoryMonth[] | null>(null);
+    const [showForgot, setShowForgot] = useState(false);
+    const [forgotEmail, setForgotEmail] = useState("");
+    const [verifyBusy, setVerifyBusy] = useState(false);
 
     const loadUsage = useCallback(async () => {
         setMessage("");
@@ -58,17 +65,23 @@ export function DashboardView() {
         if (res.ok) {
             setUsage((await res.json()) as Usage);
             setPhase("dashboard");
+            fetch("/api/usage/history", { cache: "no-store" })
+                .then((r) => (r.ok ? r.json() : null))
+                .then((b) => setHistory((b as { months?: HistoryMonth[] } | null)?.months ?? []))
+                .catch(() => setHistory([]));
         } else {
             setPhase("auth");
         }
     }, []);
 
     useEffect(() => {
-        // post-checkout landing (?upgraded=1 / ?billing=1 from Stripe redirects)
+        // post-checkout / post-verification landing params
         const params = new URLSearchParams(window.location.search);
         if (params.get("upgraded")) setNotice("Payment complete — your new plan is active.");
         if (params.get("billing")) setNotice("Checkout canceled — no charge was made.");
-        if (params.get("upgraded") || params.get("billing")) {
+        if (params.get("verified")) setNotice("Email verified — thank you!");
+        if (params.get("verify_failed")) setNotice("That verification link is invalid or was already used. Use the \"Verify email\" button to get a new one.");
+        if (params.get("upgraded") || params.get("billing") || params.get("verified") || params.get("verify_failed")) {
             window.history.replaceState(null, "", window.location.pathname);
         }
         loadUsage().catch(() => setPhase("auth"));
@@ -159,6 +172,51 @@ export function DashboardView() {
         setUsage(null);
         setPhase("auth");
         setAuthMode("login");
+    }
+
+    async function submitForgot(e: React.FormEvent) {
+        e.preventDefault();
+        setBusy(true);
+        setMessage("");
+        try {
+            const res = await fetch("/api/auth/forgot", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ email: forgotEmail.trim() }),
+            });
+            // generic response — never reveals whether the account exists
+            if (res.ok) {
+                setShowForgot(false);
+                setNotice("If that email has an account, reset instructions are on their way (or your admin can hand you a reset link).");
+            } else {
+                setMessage(`request failed (${res.status})`);
+            }
+        } catch (e2) {
+            setMessage(`request failed: ${(e2 as Error).message}`);
+        } finally {
+            setBusy(false);
+        }
+    }
+
+    async function verifyNow() {
+        setVerifyBusy(true);
+        setMessage("");
+        try {
+            const res = await fetch("/api/auth/resend", { method: "POST" });
+            const body = (await res.json()) as { sent?: boolean; verify_url?: string; error?: string };
+            if (res.ok && body.sent) {
+                setNotice("Verification email sent — check your inbox (and spam folder).");
+            } else if (res.ok && body.verify_url) {
+                window.location.href = body.verify_url;
+                return;
+            } else {
+                setMessage(body.error ?? "could not start verification");
+            }
+        } catch (e2) {
+            setMessage(`request failed: ${(e2 as Error).message}`);
+        } finally {
+            setVerifyBusy(false);
+        }
     }
 
     // ---- phase: checking ----
@@ -260,6 +318,39 @@ export function DashboardView() {
                         {busy ? "Working…" : authMode === "signup" ? "Create account & get API key" : "Sign in"}
                     </button>
                 </form>
+                {showForgot ? (
+                    <form onSubmit={submitForgot} className="mt-4 space-y-3 border-t border-[var(--color-line)] pt-4">
+                        <p className="text-sm font-bold text-[var(--color-ink)]">Forgot password</p>
+                        <input
+                            type="email"
+                            required
+                            value={forgotEmail}
+                            onChange={(e) => setForgotEmail(e.target.value)}
+                            placeholder="your account email"
+                            className="w-full rounded-lg border border-[var(--color-line)] bg-white px-3 py-2 text-sm text-[var(--color-ink)] outline-none focus:border-[var(--color-accent)]"
+                        />
+                        <div className="flex gap-2">
+                            <button type="submit" disabled={busy} className="btn btn-primary text-sm disabled:opacity-60">
+                                {busy ? "Sending…" : "Send reset link"}
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setShowForgot(false)}
+                                className="btn text-sm border border-[var(--color-line)]"
+                            >
+                                Cancel
+                            </button>
+                        </div>
+                    </form>
+                ) : (
+                    <button
+                        type="button"
+                        onClick={() => { setShowForgot(true); setMessage(""); }}
+                        className="mt-3 text-xs font-semibold text-[var(--color-accent)] underline"
+                    >
+                        Forgot password?
+                    </button>
+                )}
                 <p className="mt-4 text-xs text-[var(--color-muted)]">
                     {authMode === "signup"
                         ? "Creating an account issues your personal awaaz_sk_ API key instantly — 600 transcription minutes + 50,000 translation characters per month included."
@@ -296,6 +387,29 @@ export function DashboardView() {
             )}
             {message && (
                 <p className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-700">{message}</p>
+            )}
+
+            {/* email verification banner */}
+            {usage!.email_verified === false && (
+                <div className="rounded-xl border border-amber-300 bg-amber-50 p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                            <p className="text-sm font-bold text-[var(--color-ink)]">Verify your email</p>
+                            <p className="mt-1 text-xs text-[var(--color-ink-2)]">
+                                Confirm {usage!.email} so we can reach you about your account, invoices and incidents.
+                                Your API key works normally while you wait.
+                            </p>
+                        </div>
+                        <button
+                            type="button"
+                            onClick={verifyNow}
+                            disabled={verifyBusy}
+                            className="btn btn-primary text-sm disabled:opacity-60"
+                        >
+                            {verifyBusy ? "Sending…" : "Verify email"}
+                        </button>
+                    </div>
+                </div>
             )}
 
             {/* API key card */}
@@ -364,6 +478,51 @@ export function DashboardView() {
                     <p className="mt-1 text-2xl font-bold text-[var(--color-ink)]">${(u.cost_cents / 100).toFixed(2)}</p>
                     <p className="mt-1.5 text-xs text-[var(--color-muted)]">pay-as-you-go accrual</p>
                 </div>
+            </div>
+
+            {/* usage history */}
+            <div className={card}>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                        <p className="text-sm font-bold text-[var(--color-ink)]">Usage history</p>
+                        <p className="mt-1 text-xs text-[var(--color-muted)]">Month-by-month totals for this API key (last 12 months)</p>
+                    </div>
+                </div>
+                {history === null ? (
+                    <p className="mt-3 text-sm text-[var(--color-muted)]">Loading history…</p>
+                ) : history.length === 0 ? (
+                    <p className="mt-3 text-sm text-[var(--color-muted)]">No usage recorded yet — your first API call will appear here.</p>
+                ) : (
+                    <div className="mt-3 overflow-x-auto">
+                        <table className="w-full text-left text-sm">
+                            <thead>
+                                <tr className="border-b border-[var(--color-line)] text-xs uppercase tracking-wide text-[var(--color-muted)]">
+                                    <th className="py-2 pr-4">Month</th>
+                                    <th className="py-2 pr-4">Audio (min)</th>
+                                    <th className="py-2 pr-4">Chars</th>
+                                    <th className="py-2 pr-4">Requests</th>
+                                    <th className="py-2">Metered cost</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {history.map((h) => (
+                                    <tr key={h.month} className="border-b border-[var(--color-line)] last:border-0">
+                                        <td className="py-2 pr-4 font-semibold text-[var(--color-ink)]">
+                                            {h.month}
+                                            {h.month === usage!.month && (
+                                                <span className="ml-2 rounded-full bg-[var(--color-paper-2)] px-2 py-0.5 text-xs font-semibold text-[var(--color-ink-2)]">current</span>
+                                            )}
+                                        </td>
+                                        <td className="py-2 pr-4 text-[var(--color-ink-2)]">{h.minutes.toFixed(2)}</td>
+                                        <td className="py-2 pr-4 text-[var(--color-ink-2)]">{h.chars.toLocaleString()}</td>
+                                        <td className="py-2 pr-4 text-[var(--color-ink-2)]">{h.requests}</td>
+                                        <td className="py-2 text-[var(--color-ink-2)]">${(h.cost_cents / 100).toFixed(2)}</td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
+                )}
             </div>
 
             {/* plans / billing */}

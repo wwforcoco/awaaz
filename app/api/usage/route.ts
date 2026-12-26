@@ -25,6 +25,7 @@ export async function GET(req: NextRequest) {
     };
     return json({
         email: user?.email ?? null,
+        email_verified: user ? user.email_verified !== false : null,
         key_prefix: r.key_prefix,
         label: r.label,
         plan: r.plan,

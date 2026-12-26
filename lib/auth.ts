@@ -9,9 +9,11 @@
  *   u:<keyId>:<YYYY-MM>   -> JSON UsageBucket        (monthly rollup)
  *   j:<jobId>             -> "1", TTL 7d             (dedup so async polls
  *                                                       don't double-meter)
- *   pending:<jobId>       -> JSON {keyId,type,chars} (async job metered on
- *                                                       poll COMPLETED, not at
+ *   pending:<jobId>       -> JSON {keyId,type,chars,callback?} (async job metered
+ *                                                       on poll COMPLETED, not at
  *                                                       submit — fair billing)
+ *   rl:<keyId>:<minute>   -> count, TTL 120s         (fixed-window rate limit)
+ *   cbd:<jobId>           -> "1", TTL 7d             (callback delivery dedup)
  *
  * Admin operations (create/list/revoke keys) are guarded by a separate
  * AWAAZ_ADMIN_KEY worker secret, never exposed to customers.
@@ -37,6 +39,13 @@ export type UsageBucket = {
     chars: number;
     requests: number;
     cost_cents: number;
+};
+
+export type PendingMeter = {
+    keyId: string;
+    type: "transcribe" | "translate";
+    chars?: number;
+    callback?: string;
 };
 
 type KvListResult = {
@@ -67,6 +76,9 @@ type EnvBag = {
     RUNPOD_ENDPOINT_ID?: string;
     STRIPE_SECRET_KEY?: string;
     STRIPE_WEBHOOK_SECRET?: string;
+    RESEND_API_KEY?: string;
+    MAIL_FROM?: string;
+    SITE_ORIGIN?: string;
 };
 
 export function env(): EnvBag {
@@ -77,15 +89,15 @@ export function env(): EnvBag {
     }
 }
 
-export function json(data: unknown, status = 200) {
+export function json(data: unknown, status = 200, headers: Record<string, string> = {}) {
     return NextResponse.json(data, {
         status,
-        headers: { "Cache-Control": "no-store" },
+        headers: { "Cache-Control": "no-store", ...headers },
     });
 }
 
-export function err(message: string, status: number, extra: Record<string, unknown> = {}) {
-    return json({ error: message, ...extra }, status);
+export function err(message: string, status: number, extra: Record<string, unknown> = {}, headers: Record<string, string> = {}) {
+    return json({ error: message, ...extra }, status, headers);
 }
 
 export async function sha256(s: string): Promise<string> {
@@ -192,30 +204,92 @@ export function checkQuota(
 }
 
 /** Stash a pending meter for an async job — billed on poll COMPLETED. */
-export async function putPending(jobId: string, p: { keyId: string; type: "transcribe" | "translate"; chars?: number }): Promise<void> {
+export async function putPending(jobId: string, p: PendingMeter): Promise<void> {
     const ns = env().USAGE;
     if (!ns) return;
     await ns.put(`pending:${jobId}`, JSON.stringify(p), { expirationTtl: 24 * 3600 });
 }
 
-/** On poll COMPLETED: read pending meter and bill once (jobId dedups). */
-export async function settlePending(jobId: string, output: Record<string, unknown>): Promise<void> {
+/** On poll COMPLETED: read pending meter and bill once (jobId dedups).
+ *  Returns the pending record (with callback URL if any) before deletion. */
+export async function settlePending(jobId: string, output: Record<string, unknown>): Promise<PendingMeter | null> {
     const ns = env().USAGE;
-    if (!ns) return;
+    if (!ns) return null;
     const raw = await ns.get(`pending:${jobId}`);
-    if (!raw) return;
+    if (!raw) return null;
+    let p: PendingMeter | null = null;
     try {
-        const p = JSON.parse(raw) as { keyId: string; type: "transcribe" | "translate"; chars?: number };
+        p = JSON.parse(raw) as PendingMeter;
         if (p.type === "transcribe") {
             const duration = typeof output.duration === "number" ? output.duration : 0;
             if (duration > 0) await meterUsage(p.keyId, { minutes: duration / 60 }, jobId);
         } else {
             await meterUsage(p.keyId, { chars: p.chars ?? 0 }, jobId);
         }
-        await ns.delete(`pending:${jobId}`);
     } catch {
-        /* malformed pending — ignore */
+        p = null; /* malformed pending — ignore */
     }
+    await ns.delete(`pending:${jobId}`);
+    return p;
+}
+
+/** FAILED/CANCELLED jobs: drop the pending meter WITHOUT billing anything. */
+export async function dropPending(jobId: string): Promise<PendingMeter | null> {
+    const ns = env().USAGE;
+    if (!ns) return null;
+    const raw = await ns.get(`pending:${jobId}`);
+    if (!raw) return null;
+    await ns.delete(`pending:${jobId}`);
+    try {
+        return JSON.parse(raw) as PendingMeter;
+    } catch {
+        return null;
+    }
+}
+
+// ---- rate limiting (fixed-window, KV) ----
+
+/**
+ * Fixed-window per-minute rate limiter backed by USAGE KV.
+ * Bucket key `rl:<keyId>:<epochMinute>` (TTL 120s). KV has no atomic INCR, so
+ * concurrent requests may race — that only means a burst slightly over the
+ * limit can slip through, which is fine for burst protection (the monthly
+ * quota is the real spend cap).
+ */
+export async function checkRateLimit(
+    keyId: string,
+    limitPerMin: number,
+): Promise<{ ok: boolean; retryAfter: number; remaining: number }> {
+    const ns = env().USAGE;
+    if (!ns || !(limitPerMin > 0)) return { ok: true, retryAfter: 0, remaining: limitPerMin };
+    const minute = Math.floor(Date.now() / 60_000);
+    const key = `rl:${keyId}:${minute}`;
+    let count = 0;
+    const raw = await ns.get(key);
+    if (raw) {
+        try {
+            count = parseInt(raw, 10) || 0;
+        } catch {
+            count = 0;
+        }
+    }
+    if (count >= limitPerMin) {
+        const retryAfter = Math.max(1, 60 - Math.floor((Date.now() % 60_000) / 1000));
+        return { ok: false, retryAfter, remaining: 0 };
+    }
+    await ns.put(key, String(count + 1), { expirationTtl: 120 });
+    return { ok: true, retryAfter: 0, remaining: Math.max(0, limitPerMin - count - 1) };
+}
+
+/** Mark an outbound webhook as delivered exactly once (cb:<jobId> dedup). */
+export async function claimCallbackDelivery(jobId: string): Promise<boolean> {
+    const ns = env().USAGE;
+    if (!ns) return true; // no KV — best effort, deliver
+    const key = `cbd:${jobId}`;
+    const seen = await ns.get(key);
+    if (seen) return false;
+    await ns.put(key, "1", { expirationTtl: 7 * 24 * 3600 });
+    return true;
 }
 
 // ---- admin: key lifecycle ----
@@ -322,6 +396,8 @@ export type UserRow = {
     key_prefix: string;
     plan: string;
     status: "active" | "disabled";
+    /** absent/undefined = verified (legacy accounts); false = pending verification */
+    email_verified?: boolean;
 };
 
 function toB64(bytes: Uint8Array): string {
@@ -385,6 +461,7 @@ export async function getUser(email: string): Promise<UserRow | null> {
 export async function createUserAccount(
     email: string,
     password: string,
+    emailVerified = false,
 ): Promise<{ user: UserRow; fullKey: string }> {
     const ns = env().USERS;
     if (!ns) throw new Error("USERS namespace not bound");
@@ -397,9 +474,87 @@ export async function createUserAccount(
         key_prefix: row.key_prefix,
         plan: row.plan,
         status: "active",
+        email_verified: emailVerified,
     };
     await ns.put(`user:${email}`, JSON.stringify(user));
     return { user, fullKey };
+}
+
+export async function saveUserRow(user: UserRow): Promise<void> {
+    await env().USERS?.put(`user:${user.email}`, JSON.stringify(user));
+}
+
+export async function setUserPassword(email: string, newPassword: string): Promise<boolean> {
+    const user = await getUser(email);
+    if (!user) return false;
+    user.pass = await hashPassword(newPassword);
+    await saveUserRow(user);
+    return true;
+}
+
+export async function markEmailVerified(email: string): Promise<void> {
+    const user = await getUser(email);
+    if (!user) return;
+    user.email_verified = true;
+    await saveUserRow(user);
+}
+
+/** Delete every active session belonging to an email (password reset). */
+export async function killUserSessions(email: string): Promise<number> {
+    const ns = env().USERS;
+    if (!ns) return 0;
+    let killed = 0;
+    let cursor: string | undefined;
+    do {
+        const res = await ns.list({ prefix: "sess:", limit: 1000, cursor });
+        for (const kv of res.keys) {
+            const raw = await ns.get(kv.name);
+            if (!raw) continue;
+            try {
+                if ((JSON.parse(raw) as { email: string }).email === email) {
+                    await ns.delete(kv.name);
+                    killed += 1;
+                }
+            } catch {
+                /* skip malformed */
+            }
+        }
+        cursor = res.list_complete ? undefined : res.cursor;
+    } while (cursor);
+    return killed;
+}
+
+// ---- one-time tokens (email verification + password reset) ----
+// USERS KV:  verify:<token> / reset:<token> -> JSON {email}, short TTL
+
+export function randomToken(): string {
+    return bytesToHex(crypto.getRandomValues(new Uint8Array(24)));
+}
+
+export async function putOneTimeToken(
+    kind: "verify" | "reset",
+    email: string,
+    ttlSeconds: number,
+): Promise<string> {
+    const ns = env().USERS;
+    if (!ns) throw new Error("USERS namespace not bound");
+    const token = randomToken();
+    await ns.put(`${kind}:${token}`, JSON.stringify({ email }), { expirationTtl: ttlSeconds });
+    return token;
+}
+
+/** Single-use: returns the email the token was issued for, then deletes it. */
+export async function takeOneTimeToken(kind: "verify" | "reset", token: string): Promise<string | null> {
+    const ns = env().USERS;
+    if (!ns || !/^[a-f0-9]{48}$/.test(token)) return null;
+    const raw = await ns.get(`${kind}:${token}`);
+    if (!raw) return null;
+    await ns.delete(`${kind}:${token}`);
+    try {
+        return (JSON.parse(raw) as { email: string }).email || null;
+    } catch {
+        return null;
+    }
 }
 
 export async function regenerateUserKey(user: UserRow): Promise<{ user: UserRow; fullKey: string }> {
