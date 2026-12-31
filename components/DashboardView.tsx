@@ -11,15 +11,71 @@ type Usage = {
     status: string;
     quotas: { monthly_minutes_quota: number; monthly_chars_quota: number; rate_limit_per_min: number };
     usage_this_month: { minutes: number; chars: number; requests: number; cost_cents: number };
+    quota_pct: { minutes: number; chars: number };
     remaining: { minutes: number | null; chars: number | null };
     month: string;
+    default_callback_url: string | null;
 };
 
 type HistoryMonth = { month: string; minutes: number; chars: number; requests: number; cost_cents: number };
 
+type DailyPoint = { day: string; minutes: number; chars: number; requests: number; cost_cents: number };
+
+type JobEntry = {
+    job_id: string;
+    kind: "transcribe" | "translate";
+    mode: "sync" | "async";
+    status: string;
+    minutes?: number;
+    chars?: number;
+    error?: string;
+    created_at: number;
+    done_at?: number;
+};
+
+type JobResult = JobEntry & { output: Record<string, unknown> | null; available: boolean; note?: string };
+
 type Phase = "checking" | "auth" | "keyonce" | "dashboard";
 
 const card = "rounded-xl border border-[var(--color-line)] bg-white p-5";
+
+type QsTabId = "t-sync" | "t-async" | "translate" | "usage";
+
+const QS_TABS: { id: QsTabId; label: string }[] = [
+    { id: "t-sync", label: "Transcribe" },
+    { id: "t-async", label: "Async + callback" },
+    { id: "translate", label: "Translate" },
+    { id: "usage", label: "Usage & jobs" },
+];
+
+const QS_SNIPPETS: Record<QsTabId, string> = {
+    "t-sync": `curl -X POST https://awaazen.com/api/transcribe \\
+  -H "Authorization: Bearer $AWAAZ_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{"audio_url": "https://example.com/recording.mp3"}'`,
+    "t-async": `curl -X POST https://awaazen.com/api/transcribe \\
+  -H "Authorization: Bearer $AWAAZ_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{"audio_url": "https://example.com/long-recording.mp3", "mode": "async", "callback_url": "https://yourapp.com/hooks/awaaz"}'
+
+# poll a job (the result is also POSTed to your callback automatically):
+curl "https://awaazen.com/api/transcribe?job_id=JOB_ID" \\
+  -H "Authorization: Bearer $AWAAZ_API_KEY"`,
+    translate: `curl -X POST https://awaazen.com/api/translate \\
+  -H "Authorization: Bearer $AWAAZ_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{"text": "Lahore is a big city in Pakistan.", "source": "en", "target": "ur"}'`,
+    usage: `curl https://awaazen.com/api/usage \\
+  -H "Authorization: Bearer $AWAAZ_API_KEY"
+
+# per-day usage as CSV (also downloadable from this page):
+curl "https://awaazen.com/api/usage/daily?days=30&format=csv" \\
+  -H "Authorization: Bearer $AWAAZ_API_KEY" -o usage.csv
+
+# your last 20 jobs:
+curl https://awaazen.com/api/jobs \\
+  -H "Authorization: Bearer $AWAAZ_API_KEY"`,
+};
 
 const PLAN_CARDS = [
     {
@@ -58,17 +114,36 @@ export function DashboardView() {
     const [showForgot, setShowForgot] = useState(false);
     const [forgotEmail, setForgotEmail] = useState("");
     const [verifyBusy, setVerifyBusy] = useState(false);
+    const [daily, setDaily] = useState<DailyPoint[] | null>(null);
+    const [metric, setMetric] = useState<"minutes" | "chars">("minutes");
+    const [jobs, setJobs] = useState<JobEntry[] | null>(null);
+    const [openJob, setOpenJob] = useState<JobResult | null>(null);
+    const [jobBusy, setJobBusy] = useState(false);
+    const [cbInput, setCbInput] = useState("");
+    const [cbBusy, setCbBusy] = useState(false);
+    const [qsTab, setQsTab] = useState<QsTabId>("t-sync");
 
     const loadUsage = useCallback(async () => {
         setMessage("");
         const res = await fetch("/api/usage", { cache: "no-store" });
         if (res.ok) {
-            setUsage((await res.json()) as Usage);
+            const u = (await res.json()) as Usage;
+            setUsage(u);
+            setCbInput(u.default_callback_url ?? "");
+            setOpenJob(null);
             setPhase("dashboard");
             fetch("/api/usage/history", { cache: "no-store" })
                 .then((r) => (r.ok ? r.json() : null))
                 .then((b) => setHistory((b as { months?: HistoryMonth[] } | null)?.months ?? []))
                 .catch(() => setHistory([]));
+            fetch("/api/usage/daily?days=30", { cache: "no-store" })
+                .then((r) => (r.ok ? r.json() : null))
+                .then((b) => setDaily((b as { days?: DailyPoint[] } | null)?.days ?? []))
+                .catch(() => setDaily([]));
+            fetch("/api/jobs", { cache: "no-store" })
+                .then((r) => (r.ok ? r.json() : null))
+                .then((b) => setJobs((b as { jobs?: JobEntry[] } | null)?.jobs ?? []))
+                .catch(() => setJobs([]));
         } else {
             setPhase("auth");
         }
@@ -219,6 +294,48 @@ export function DashboardView() {
         }
     }
 
+    async function saveCallback(clear: boolean) {
+        setCbBusy(true);
+        setMessage("");
+        try {
+            const res = await fetch("/api/keys/callback", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ callback_url: clear ? null : cbInput.trim() }),
+            });
+            const body = (await res.json()) as { default_callback_url?: string | null; error?: string };
+            if (!res.ok) {
+                setMessage(body.error ?? `failed (${res.status})`);
+                return;
+            }
+            setUsage((prev) => (prev ? { ...prev, default_callback_url: body.default_callback_url ?? null } : prev));
+            if (clear) setCbInput("");
+            setNotice(clear ? "Default callback URL cleared." : "Default callback URL saved — async jobs will POST results there.");
+        } catch (e) {
+            setMessage(`request failed: ${(e as Error).message}`);
+        } finally {
+            setCbBusy(false);
+        }
+    }
+
+    async function viewJob(jobId: string) {
+        setJobBusy(true);
+        setMessage("");
+        try {
+            const res = await fetch(`/api/jobs/${encodeURIComponent(jobId)}`, { cache: "no-store" });
+            const body = (await res.json()) as JobResult & { error?: string };
+            if (res.ok) {
+                setOpenJob(body);
+            } else {
+                setMessage(body.error ?? `could not fetch job (${res.status})`);
+            }
+        } catch (e) {
+            setMessage(`request failed: ${(e as Error).message}`);
+        } finally {
+            setJobBusy(false);
+        }
+    }
+
     // ---- phase: checking ----
     if (phase === "checking") {
         return <div className={`${card} mt-10 max-w-3xl text-sm text-[var(--color-muted)]`}>Loading your dashboard…</div>;
@@ -366,6 +483,13 @@ export function DashboardView() {
     const r = usage!.remaining;
     const minPct = q.monthly_minutes_quota > 0 ? Math.min(100, (u.minutes / q.monthly_minutes_quota) * 100) : 0;
     const charPct = q.monthly_chars_quota > 0 ? Math.min(100, (u.chars / q.monthly_chars_quota) * 100) : 0;
+    const maxDaily = Math.max(1, ...(daily ?? []).map((d) => (metric === "minutes" ? d.minutes : d.chars)));
+    const jobStatusCls = (s: string) =>
+        s === "COMPLETED"
+            ? "font-semibold text-green-700"
+            : s === "FAILED"
+                ? "font-semibold text-red-700"
+                : "text-[var(--color-muted)]";
 
     return (
         <div className="mt-10 max-w-3xl space-y-5">
@@ -412,6 +536,18 @@ export function DashboardView() {
                 </div>
             )}
 
+            {/* quota almost-used warning (matches the 80% email alert) */}
+            {usage!.quota_pct && Math.max(usage!.quota_pct.minutes, usage!.quota_pct.chars) >= 80 && (
+                <div className="rounded-xl border border-amber-300 bg-amber-50 p-4">
+                    <p className="text-sm font-bold text-[var(--color-ink)]">Quota almost used</p>
+                    <p className="mt-1 text-xs text-[var(--color-ink-2)]">
+                        This month you are at {usage!.quota_pct.minutes}% of your transcription minutes and{" "}
+                        {usage!.quota_pct.chars}% of your translation characters. Upgrade in Plan &amp; billing below to
+                        avoid 402 quota errors.
+                    </p>
+                </div>
+            )}
+
             {/* API key card */}
             <div className={card}>
                 <div className="flex flex-wrap items-center justify-between gap-3">
@@ -432,6 +568,47 @@ export function DashboardView() {
                     The full key was shown once when it was created. Lost it? Regenerate — the old key stops working
                     immediately.
                 </p>
+
+                {/* default callback URL for async jobs */}
+                <div className="mt-4 border-t border-[var(--color-line)] pt-4">
+                    <p className="text-sm font-bold text-[var(--color-ink)]">Default callback URL (async jobs)</p>
+                    <p className="mt-1 text-xs text-[var(--color-muted)]">
+                        Async transcribe jobs POST their finished result to this URL automatically — you don&apos;t need
+                        to pass callback_url on every request. A callback_url in the request still wins.
+                    </p>
+                    <div className="mt-2 flex flex-wrap items-stretch gap-2">
+                        <input
+                            type="url"
+                            value={cbInput}
+                            onChange={(e) => setCbInput(e.target.value)}
+                            placeholder="https://yourapp.com/hooks/awaaz"
+                            className="min-w-[240px] flex-1 rounded-lg border border-[var(--color-line)] bg-white px-3 py-2 font-mono text-sm text-[var(--color-ink)] outline-none focus:border-[var(--color-accent)]"
+                        />
+                        <button
+                            type="button"
+                            onClick={() => saveCallback(false)}
+                            disabled={cbBusy || !cbInput.trim()}
+                            className="btn btn-primary text-sm disabled:opacity-60"
+                        >
+                            {cbBusy ? "Saving…" : "Save"}
+                        </button>
+                        {usage!.default_callback_url && (
+                            <button
+                                type="button"
+                                onClick={() => saveCallback(true)}
+                                disabled={cbBusy}
+                                className="btn text-sm border border-[var(--color-line)] disabled:opacity-60"
+                            >
+                                Clear
+                            </button>
+                        )}
+                    </div>
+                    {usage!.default_callback_url && (
+                        <p className="mt-1.5 text-xs font-semibold text-green-700">
+                            Saved: <code className="font-mono">{usage!.default_callback_url}</code>
+                        </p>
+                    )}
+                </div>
             </div>
 
             {/* usage stats */}
@@ -480,6 +657,82 @@ export function DashboardView() {
                 </div>
             </div>
 
+            {/* daily usage chart */}
+            <div className={card}>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                        <p className="text-sm font-bold text-[var(--color-ink)]">Daily usage</p>
+                        <p className="mt-1 text-xs text-[var(--color-muted)]">Last 30 days · daily detail is kept 35 days</p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                        <div className="flex gap-1">
+                            {(
+                                [
+                                    ["minutes", "Minutes"],
+                                    ["chars", "Chars"],
+                                ] as const
+                            ).map(([value, label]) => (
+                                <button
+                                    key={value}
+                                    type="button"
+                                    onClick={() => setMetric(value)}
+                                    className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
+                                        metric === value
+                                            ? "bg-[var(--color-accent)] text-white"
+                                            : "border border-[var(--color-line)] text-[var(--color-ink-2)]"
+                                    }`}
+                                >
+                                    {label}
+                                </button>
+                            ))}
+                        </div>
+                        <a
+                            href="/api/usage/daily?days=90&format=csv"
+                            className="btn text-xs border border-[var(--color-line)]"
+                        >
+                            Export CSV
+                        </a>
+                    </div>
+                </div>
+                {daily === null ? (
+                    <p className="mt-3 text-sm text-[var(--color-muted)]">Loading chart…</p>
+                ) : daily.length === 0 ? (
+                    <p className="mt-3 text-sm text-[var(--color-muted)]">
+                        No daily data yet — it builds up as you make API calls (starts from today).
+                    </p>
+                ) : (
+                    <>
+                        <div className="mt-4 flex h-28 items-end gap-[3px]">
+                            {daily.map((d) => {
+                                const v = metric === "minutes" ? d.minutes : d.chars;
+                                const hPct = v > 0 ? Math.max(4, Math.round((v / maxDaily) * 100)) : 1;
+                                const tip =
+                                    metric === "minutes"
+                                        ? `${d.day} — ${d.minutes.toFixed(2)} min · ${d.requests} req`
+                                        : `${d.day} — ${d.chars.toLocaleString()} chars · ${d.requests} req`;
+                                return (
+                                    <div
+                                        key={d.day}
+                                        title={tip}
+                                        className="flex h-full flex-1 items-end"
+                                    >
+                                        <div
+                                            className={`w-full rounded-t ${v > 0 ? "bg-[var(--color-accent)]" : "bg-[var(--color-paper-2)]"}`}
+                                            style={{ height: `${hPct}%` }}
+                                        />
+                                    </div>
+                                );
+                            })}
+                        </div>
+                        <div className="mt-1 flex justify-between text-[10px] text-[var(--color-muted)]">
+                            <span>{daily[0]?.day}</span>
+                            <span>peak {metric === "minutes" ? `${maxDaily.toFixed(2)} min` : `${maxDaily.toLocaleString()} chars`}</span>
+                            <span>{daily[daily.length - 1]?.day} (today)</span>
+                        </div>
+                    </>
+                )}
+            </div>
+
             {/* usage history */}
             <div className={card}>
                 <div className="flex flex-wrap items-center justify-between gap-3">
@@ -521,6 +774,123 @@ export function DashboardView() {
                                 ))}
                             </tbody>
                         </table>
+                    </div>
+                )}
+            </div>
+
+            {/* recent jobs */}
+            <div className={card}>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                        <p className="text-sm font-bold text-[var(--color-ink)]">Recent jobs</p>
+                        <p className="mt-1 text-xs text-[var(--color-muted)]">
+                            Last 20 jobs run with this key · results re-fetchable for 7 days
+                        </p>
+                    </div>
+                    <button type="button" onClick={() => void loadUsage()} className="btn text-xs border border-[var(--color-line)]">
+                        Refresh
+                    </button>
+                </div>
+                {jobs === null ? (
+                    <p className="mt-3 text-sm text-[var(--color-muted)]">Loading jobs…</p>
+                ) : jobs.length === 0 ? (
+                    <p className="mt-3 text-sm text-[var(--color-muted)]">
+                        No jobs yet — run your first transcription or translation and it will show up here.
+                    </p>
+                ) : (
+                    <div className="mt-3 overflow-x-auto">
+                        <table className="w-full text-left text-sm">
+                            <thead>
+                                <tr className="border-b border-[var(--color-line)] text-xs uppercase tracking-wide text-[var(--color-muted)]">
+                                    <th className="py-2 pr-4">When</th>
+                                    <th className="py-2 pr-4">Kind</th>
+                                    <th className="py-2 pr-4">Status</th>
+                                    <th className="py-2 pr-4">Usage</th>
+                                    <th className="py-2">Result</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {jobs.map((j) => (
+                                    <tr key={j.job_id} className="border-b border-[var(--color-line)] last:border-0">
+                                        <td className="py-2 pr-4 text-[var(--color-ink-2)]">
+                                            {new Date(j.created_at).toLocaleString()}
+                                        </td>
+                                        <td className="py-2 pr-4 text-[var(--color-ink-2)]">
+                                            {j.kind}
+                                            {j.mode === "async" && (
+                                                <span className="ml-1.5 rounded-full bg-[var(--color-paper-2)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--color-ink-2)]">
+                                                    async
+                                                </span>
+                                            )}
+                                        </td>
+                                        <td className={`py-2 pr-4 ${jobStatusCls(j.status)}`}>{j.status}</td>
+                                        <td className="py-2 pr-4 text-[var(--color-ink-2)]">
+                                            {j.minutes != null
+                                                ? `${j.minutes.toFixed(2)} min`
+                                                : j.chars != null
+                                                    ? `${j.chars.toLocaleString()} chars`
+                                                    : "—"}
+                                            {j.error ? <span className="block text-xs text-red-600">{j.error}</span> : null}
+                                        </td>
+                                        <td className="py-2">
+                                            <button
+                                                type="button"
+                                                onClick={() => viewJob(j.job_id)}
+                                                disabled={jobBusy}
+                                                className="text-xs font-semibold text-[var(--color-accent)] underline disabled:opacity-60"
+                                            >
+                                                View
+                                            </button>
+                                        </td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
+                )}
+                {openJob && (
+                    <div className="mt-4 rounded-lg border border-[var(--color-line)] bg-[var(--color-paper-2)] p-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <p className="font-mono text-xs font-semibold text-[var(--color-ink)]">
+                                {openJob.job_id} · {openJob.status}
+                            </p>
+                            <div className="flex items-center gap-3">
+                                <button
+                                    type="button"
+                                    onClick={() =>
+                                        copyKey(
+                                            typeof openJob.output?.text === "string"
+                                                ? (openJob.output.text as string)
+                                                : JSON.stringify(openJob.output ?? {}, null, 2),
+                                        )
+                                    }
+                                    className="text-xs font-semibold text-[var(--color-accent)] underline"
+                                >
+                                    {copied ? "Copied" : "Copy result"}
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setOpenJob(null)}
+                                    className="text-xs text-[var(--color-muted)] underline"
+                                >
+                                    Close
+                                </button>
+                            </div>
+                        </div>
+                        {openJob.available && openJob.output ? (
+                            <>
+                                {typeof openJob.output.text === "string" && (
+                                    <pre className="mt-2 max-h-64 overflow-y-auto whitespace-pre-wrap rounded border border-[var(--color-line)] bg-white p-2 font-mono text-xs text-[var(--color-ink)]">
+                                        {openJob.output.text as string}
+                                    </pre>
+                                )}
+                                <pre className="mt-2 max-h-56 overflow-auto rounded border border-[var(--color-line)] bg-white p-2 font-mono text-[10px] leading-relaxed text-[var(--color-ink-2)]">
+                                    {JSON.stringify(openJob.output, null, 2)}
+                                </pre>
+                            </>
+                        ) : (
+                            <p className="mt-2 text-xs text-[var(--color-muted)]">{openJob.note ?? "Result not available."}</p>
+                        )}
                     </div>
                 )}
             </div>
@@ -577,10 +947,39 @@ export function DashboardView() {
             {/* quickstart */}
             <div className={card}>
                 <p className="text-sm font-bold text-[var(--color-ink)]">Quick start</p>
-                <pre className="mt-3 overflow-x-auto rounded-lg border border-[var(--color-line)] bg-[var(--color-paper-2)] p-3 font-mono text-xs leading-relaxed text-[var(--color-ink)]">{`curl -X POST https://awaazen.com/api/transcribe \\
-  -H "Authorization: Bearer YOUR_API_KEY" \\
-  -H "Content-Type: application/json" \\
-  -d '{"audio_url": "https://example.com/recording.mp3"}'`}</pre>
+                <p className="mt-1 text-xs text-[var(--color-muted)]">
+                    Set your key once — the full key was shown when it was created (it starts with{" "}
+                    <span className="font-mono font-semibold text-[var(--color-ink-2)]">{usage!.key_prefix}…</span>):{" "}
+                    <code className="font-mono">export AWAAZ_API_KEY="awaaz_sk_…"</code>
+                </p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                    {QS_TABS.map((t) => (
+                        <button
+                            key={t.id}
+                            type="button"
+                            onClick={() => setQsTab(t.id)}
+                            className={`rounded-full px-4 py-1.5 text-sm font-semibold transition ${
+                                qsTab === t.id
+                                    ? "bg-[var(--color-accent)] text-white"
+                                    : "border border-[var(--color-line)] text-[var(--color-ink-2)] hover:border-[var(--color-accent)]"
+                            }`}
+                        >
+                            {t.label}
+                        </button>
+                    ))}
+                </div>
+                <div className="relative mt-3">
+                    <pre className="overflow-x-auto rounded-lg border border-[var(--color-line)] bg-[var(--color-paper-2)] p-3 pr-16 font-mono text-xs leading-relaxed text-[var(--color-ink)]">
+                        {QS_SNIPPETS[qsTab]}
+                    </pre>
+                    <button
+                        type="button"
+                        onClick={() => copyKey(QS_SNIPPETS[qsTab])}
+                        className="btn btn-primary absolute right-2 top-2 whitespace-nowrap text-xs"
+                    >
+                        {copied ? "Copied" : "Copy"}
+                    </button>
+                </div>
                 <div className="mt-3 flex flex-wrap gap-4 text-xs">
                     <a className="underline text-[var(--color-accent)]" href="/try">Test in the browser</a>
                     <a className="underline text-[var(--color-accent)]" href="/transcription-api">Transcription docs</a>

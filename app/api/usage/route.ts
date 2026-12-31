@@ -4,8 +4,9 @@
  *   - dashboard session cookie (browser), or
  *   - Authorization: Bearer <customer awaaz_sk_... key> (scripts)
  *
- *   GET /api/usage -> { email?, key_prefix, label, plan, quotas,
- *                       usage_this_month, remaining, month }
+ *   GET /api/usage -> { email?, key_prefix, label, plan, status, quotas,
+ *                       usage_this_month, quota_pct, remaining, month,
+ *                       default_callback_url }
  */
 
 import { NextRequest } from "next/server";
@@ -23,6 +24,8 @@ export async function GET(req: NextRequest) {
         minutes: r.monthly_minutes_quota > 0 ? Math.max(0, r.monthly_minutes_quota - usage.minutes) : null,
         chars: r.monthly_chars_quota > 0 ? Math.max(0, r.monthly_chars_quota - usage.chars) : null,
     };
+    const pct = (used: number, quota: number) =>
+        quota > 0 ? Math.min(100, Math.round((used / quota) * 1000) / 10) : 0;
     return json({
         email: user?.email ?? null,
         email_verified: user ? user.email_verified !== false : null,
@@ -36,7 +39,12 @@ export async function GET(req: NextRequest) {
             rate_limit_per_min: r.rate_limit_per_min,
         },
         usage_this_month: usage,
+        quota_pct: {
+            minutes: pct(usage.minutes, r.monthly_minutes_quota),
+            chars: pct(usage.chars, r.monthly_chars_quota),
+        },
         remaining,
         month: new Date().toISOString().slice(0, 7),
+        default_callback_url: r.default_callback_url ?? null,
     });
 }

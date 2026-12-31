@@ -7,8 +7,12 @@
  *
  * Usage lives in KV (namespace binding `USAGE`):
  *   u:<keyId>:<YYYY-MM>   -> JSON UsageBucket        (monthly rollup)
+ *   ud:<keyId>:<YYYY-MM-DD> -> JSON UsageBucket, TTL 35d (daily rollup — dashboard chart + CSV)
  *   j:<jobId>             -> "1", TTL 7d             (dedup so async polls
  *                                                       don't double-meter)
+ *   jr:<jobId>            -> JSON {status,output}, TTL 7d (job result snapshot —
+ *                                                       dashboard job history re-fetch)
+ *   jobs:<keyId>          -> JSON JobEntry[], TTL 45d (last 20 jobs for the key)
  *   pending:<jobId>       -> JSON {keyId,type,chars,callback?} (async job metered
  *                                                       on poll COMPLETED, not at
  *                                                       submit — fair billing)
@@ -32,6 +36,10 @@ export type KeyRow = {
     rate_limit_per_min: number;
     monthly_minutes_quota: number;
     monthly_chars_quota: number;
+    /** account that owns this key (signup keys) — used for quota alert emails */
+    owner_email?: string;
+    /** fallback callback_url for async transcribe jobs (set in the dashboard) */
+    default_callback_url?: string;
 };
 
 export type UsageBucket = {
@@ -170,7 +178,8 @@ export type MeterDelta = {
     costCents?: number;
 };
 
-/** Increment the monthly usage bucket for a key. jobId dedups async polls. */
+/** Increment the monthly usage bucket for a key. jobId dedups async polls.
+ *  Also rolls a per-day bucket (ud:) for the dashboard daily chart + CSV. */
 export async function meterUsage(keyId: string, add: MeterDelta, jobId?: string): Promise<void> {
     const ns = env().USAGE;
     if (!ns) return;
@@ -184,6 +193,28 @@ export async function meterUsage(keyId: string, add: MeterDelta, jobId?: string)
     cur.requests += 1;
     cur.cost_cents += add.costCents ?? 0;
     await ns.put(`u:${keyId}:${monthKey()}`, JSON.stringify(cur));
+
+    // daily rollup (dashboard chart / CSV export) — best effort, never blocks metering
+    try {
+        const dayKey = `ud:${keyId}:${new Date().toISOString().slice(0, 10)}`;
+        let d: UsageBucket = { minutes: 0, chars: 0, requests: 0, cost_cents: 0 };
+        const rawDay = await ns.get(dayKey);
+        if (rawDay) {
+            try {
+                d = JSON.parse(rawDay) as UsageBucket;
+            } catch {
+                /* start fresh */
+            }
+        }
+        d.minutes = Math.round((d.minutes + (add.minutes ?? 0)) * 1000) / 1000;
+        d.chars += add.chars ?? 0;
+        d.requests += 1;
+        d.cost_cents += add.costCents ?? 0;
+        await ns.put(dayKey, JSON.stringify(d), { expirationTtl: 35 * 24 * 3600 });
+    } catch {
+        /* daily rollup is advisory — ignore failures */
+    }
+
     if (jobId) {
         await ns.put(`j:${jobId}`, "1", { expirationTtl: 7 * 24 * 3600 });
     }
@@ -247,6 +278,114 @@ export async function dropPending(jobId: string): Promise<PendingMeter | null> {
     }
 }
 
+// ---- job history (dashboard: last 20 jobs per key + 7-day result re-fetch) ----
+
+export type JobEntry = {
+    job_id: string;
+    kind: "transcribe" | "translate";
+    mode: "sync" | "async";
+    status: string;
+    minutes?: number;
+    chars?: number;
+    error?: string;
+    created_at: number;
+    done_at?: number;
+};
+
+const JOB_INDEX_CAP = 20;
+const JOB_INDEX_TTL = 45 * 24 * 3600; // outlives the 7d result window
+
+async function readJobIndex(keyId: string): Promise<JobEntry[]> {
+    const raw = await env().USAGE?.get(`jobs:${keyId}`);
+    if (!raw) return [];
+    try {
+        const arr = JSON.parse(raw) as JobEntry[];
+        return Array.isArray(arr) ? arr : [];
+    } catch {
+        return [];
+    }
+}
+
+/** Append a job to the key's history (newest first, capped). */
+export async function recordJob(keyId: string, entry: JobEntry): Promise<void> {
+    const ns = env().USAGE;
+    if (!ns || !entry.job_id) return;
+    try {
+        const list = await readJobIndex(keyId);
+        const filtered = list.filter((j) => j.job_id !== entry.job_id);
+        filtered.unshift(entry);
+        await ns.put(`jobs:${keyId}`, JSON.stringify(filtered.slice(0, JOB_INDEX_CAP)), {
+            expirationTtl: JOB_INDEX_TTL,
+        });
+    } catch {
+        /* job history is advisory — never break the API response */
+    }
+}
+
+/** Flip a job to a terminal state in the index (append if missing). */
+export async function markJobDone(
+    keyId: string,
+    jobId: string,
+    patch: { status: string; kind?: "transcribe" | "translate"; mode?: "sync" | "async"; minutes?: number; chars?: number; error?: string },
+): Promise<void> {
+    const ns = env().USAGE;
+    if (!ns || !jobId) return;
+    try {
+        const list = await readJobIndex(keyId);
+        const entry = list.find((j) => j.job_id === jobId);
+        if (entry) {
+            entry.status = patch.status;
+            entry.done_at = Date.now();
+            if (patch.minutes != null) entry.minutes = patch.minutes;
+            if (patch.chars != null) entry.chars = patch.chars;
+            if (patch.error) entry.error = patch.error;
+        } else {
+            list.unshift({
+                job_id: jobId,
+                kind: patch.kind ?? "transcribe",
+                mode: patch.mode ?? "async",
+                status: patch.status,
+                minutes: patch.minutes,
+                chars: patch.chars,
+                error: patch.error,
+                created_at: Date.now(),
+                done_at: Date.now(),
+            });
+        }
+        await ns.put(`jobs:${keyId}`, JSON.stringify(list.slice(0, JOB_INDEX_CAP)), {
+            expirationTtl: JOB_INDEX_TTL,
+        });
+    } catch {
+        /* advisory */
+    }
+}
+
+/** Snapshot a finished job's output for 7-day re-fetch from the dashboard. */
+export async function putJobResult(jobId: string, result: { status: string; output: Record<string, unknown> }): Promise<void> {
+    const ns = env().USAGE;
+    if (!ns || !jobId) return;
+    try {
+        await ns.put(`jr:${jobId}`, JSON.stringify(result), { expirationTtl: 7 * 24 * 3600 });
+    } catch {
+        /* advisory */
+    }
+}
+
+export async function getJobIndex(keyId: string): Promise<JobEntry[]> {
+    const list = await readJobIndex(keyId);
+    return list.slice(0, JOB_INDEX_CAP);
+}
+
+export async function getJobResult(jobId: string): Promise<{ status: string; output: Record<string, unknown> } | null> {
+    const raw = await env().USAGE?.get(`jr:${jobId}`);
+    if (!raw) return null;
+    try {
+        return JSON.parse(raw) as { status: string; output: Record<string, unknown> };
+    } catch {
+        return null;
+    }
+}
+
 // ---- rate limiting (fixed-window, KV) ----
 
 /**
@@ -300,6 +439,7 @@ export async function createKey(opts: {
     monthly_minutes_quota?: number;
     monthly_chars_quota?: number;
     rate_limit_per_min?: number;
+    owner_email?: string;
 }): Promise<{ row: KeyRow; fullKey: string }> {
     const ns = env().KEYS;
     if (!ns) throw new Error("KEYS namespace not bound");
@@ -320,6 +460,7 @@ export async function createKey(opts: {
         rate_limit_per_min: opts.rate_limit_per_min ?? 60,
         monthly_minutes_quota: opts.monthly_minutes_quota ?? 600,
         monthly_chars_quota: opts.monthly_chars_quota ?? 50000,
+        ...(opts.owner_email ? { owner_email: opts.owner_email } : {}),
     };
     await ns.put(`k:${hash}`, JSON.stringify(row));
     await ns.put(`id:${id}`, hash);
@@ -465,7 +606,7 @@ export async function createUserAccount(
 ): Promise<{ user: UserRow; fullKey: string }> {
     const ns = env().USERS;
     if (!ns) throw new Error("USERS namespace not bound");
-    const { row, fullKey } = await createKey({ label: email });
+    const { row, fullKey } = await createKey({ label: email, owner_email: email });
     const user: UserRow = {
         email,
         pass: await hashPassword(password),
@@ -566,7 +707,10 @@ export async function regenerateUserKey(user: UserRow): Promise<{ user: UserRow;
         monthly_minutes_quota: old?.monthly_minutes_quota,
         monthly_chars_quota: old?.monthly_chars_quota,
         rate_limit_per_min: old?.rate_limit_per_min,
+        owner_email: user.email,
     });
+    // regenerate keeps the customer's saved default callback URL
+    if (old?.default_callback_url) row.default_callback_url = old.default_callback_url;
     user.key_id = row.id;
     user.key_prefix = row.key_prefix;
     await env().USERS!.put(`user:${user.email}`, JSON.stringify(user));
@@ -654,6 +798,16 @@ export async function destroySession(req: Request): Promise<void> {
     const m = cookie.match(new RegExp(`(?:^|;\\\\s*)${SESSION_COOKIE}=([A-Za-z0-9]+)`));
     if (!m) return;
     await env().USERS?.delete(`sess:${m[1]}`);
+}
+
+/** Run a promise in the Workers waitUntil context when available (fire-and-forget). */
+export function waitUntilSafe(p: Promise<unknown>): void {
+    try {
+        getCloudflareContext().ctx?.waitUntil(p);
+    } catch {
+        // no ctx (local dev) — fire and forget
+        void p;
+    }
 }
 
 /** Authenticate via Bearer API key OR dashboard session cookie. */

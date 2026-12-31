@@ -3,7 +3,8 @@
  * separate from customer keys).
  *
  *   POST /api/keys            { label, plan?, monthly_minutes_quota?,
- *                               monthly_chars_quota?, rate_limit_per_min? }
+ *                               monthly_chars_quota?, rate_limit_per_min?,
+ *                               owner_email? }
  *                             -> { key (shown ONCE), id, key_prefix, ... }
  *   GET  /api/keys            -> { keys: [ {id, key_prefix, label, plan, status,
  *                                           created_at, quotas, usage} ] }
@@ -39,6 +40,8 @@ export async function POST(req: NextRequest) {
             monthly_minutes_quota: num(body.monthly_minutes_quota),
             monthly_chars_quota: num(body.monthly_chars_quota),
             rate_limit_per_min: num(body.rate_limit_per_min),
+            // quota-alert emails go here when the key crosses 80% of its quotas
+            owner_email: typeof body.owner_email === "string" && body.owner_email.trim() ? body.owner_email.trim() : undefined,
         });
         return json(
             {

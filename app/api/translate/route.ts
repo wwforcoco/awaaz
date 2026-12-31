@@ -16,7 +16,8 @@
  */
 
 import { NextRequest } from "next/server";
-import { authCustomer, json, err, runpodBase, runpodHeaders, meterUsage, putPending, getMonthUsage, checkQuota, checkRateLimit } from "@/lib/auth";
+import { authCustomer, json, err, runpodBase, runpodHeaders, meterUsage, putPending, getMonthUsage, checkQuota, checkRateLimit, recordJob, putJobResult, waitUntilSafe } from "@/lib/auth";
+import { maybeQuotaAlert } from "@/lib/quota-alert";
 
 export const dynamic = "force-dynamic";
 
@@ -123,7 +124,17 @@ export async function POST(req: NextRequest) {
         if (data.error) return err(`RunPod job failed: ${String(data.error)}`, 502);
 
         if (async || (data.status && data.status !== "COMPLETED")) {
-            if (data.id) await putPending(data.id, { keyId: row!.id, type: "translate", chars: text.length });
+            if (data.id) {
+                await putPending(data.id, { keyId: row!.id, type: "translate", chars: text.length });
+                await recordJob(row!.id, {
+                    job_id: data.id,
+                    kind: "translate",
+                    mode: "async",
+                    status: data.status ?? "IN_QUEUE",
+                    chars: text.length,
+                    created_at: Date.now(),
+                });
+            }
             return json({
                 job_id: data.id,
                 status: data.status ?? (async ? "IN_QUEUE" : "UNKNOWN"),
@@ -131,8 +142,21 @@ export async function POST(req: NextRequest) {
             });
         }
 
-        // sync COMPLETED — bill chars now
+        // sync COMPLETED — bill chars now + snapshot result for the dashboard job history
         await meterUsage(row!.id, { chars: text.length }, data.id);
+        if (data.id) {
+            await putJobResult(data.id, { status: "COMPLETED", output: data.output ?? {} });
+            await recordJob(row!.id, {
+                job_id: data.id,
+                kind: "translate",
+                mode: "sync",
+                status: "COMPLETED",
+                chars: text.length,
+                created_at: Date.now(),
+                done_at: Date.now(),
+            });
+            waitUntilSafe(maybeQuotaAlert(row!.id));
+        }
         return json({ ...data.output, job_id: data.id });
     } catch (exc) {
         return err(`translation request failed: ${(exc as Error).message}`, 502);

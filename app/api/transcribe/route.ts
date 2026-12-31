@@ -25,9 +25,10 @@ import { NextRequest } from "next/server";
 import {
     authCustomer, json, err, runpodBase, runpodHeaders, meterUsage,
     putPending, settlePending, dropPending, getMonthUsage, checkQuota,
-    checkRateLimit, claimCallbackDelivery,
+    checkRateLimit, claimCallbackDelivery, recordJob, markJobDone,
+    putJobResult, waitUntilSafe,
 } from "@/lib/auth";
-import { getCloudflareContext } from "@opennextjs/cloudflare";
+import { maybeQuotaAlert } from "@/lib/quota-alert";
 
 export const dynamic = "force-dynamic";
 
@@ -77,7 +78,7 @@ async function deliverCallback(
     }
 }
 
-/** Background watcher: poll RunPod for ~30s; settle + callback when done. */
+/** Background watcher: poll RunPod for ~30s; settle + callback + job history when done. */
 async function watchAndDeliver(jobId: string, callbackUrl: string): Promise<void> {
     let base: string;
     try {
@@ -95,6 +96,18 @@ async function watchAndDeliver(jobId: string, callbackUrl: string): Promise<void
             const data = (await resp.json()) as { status?: string; output?: Record<string, unknown> };
             if (data.status === "COMPLETED") {
                 const pending = await settlePending(jobId, data.output ?? {});
+                if (pending) {
+                    const duration = typeof data.output?.duration === "number" ? data.output.duration : 0;
+                    await markJobDone(pending.keyId, jobId, {
+                        status: "COMPLETED",
+                        kind: pending.type,
+                        mode: "async",
+                        minutes: pending.type === "transcribe" && duration > 0 ? duration / 60 : undefined,
+                        chars: pending.type === "translate" ? pending.chars : undefined,
+                    });
+                    await putJobResult(jobId, { status: "COMPLETED", output: data.output ?? {} });
+                    waitUntilSafe(maybeQuotaAlert(pending.keyId));
+                }
                 if (pending?.callback) {
                     await deliverCallback(jobId, pending.callback, "COMPLETED", data.output ?? {});
                 }
@@ -102,6 +115,14 @@ async function watchAndDeliver(jobId: string, callbackUrl: string): Promise<void
             }
             if (data.status === "FAILED" || data.status === "CANCELLED" || data.status === "TIMED_OUT") {
                 const pending = await dropPending(jobId);
+                if (pending) {
+                    await markJobDone(pending.keyId, jobId, {
+                        status: "FAILED",
+                        kind: pending.type,
+                        mode: "async",
+                        error: "job ended without output",
+                    });
+                }
                 if (pending?.callback) {
                     await deliverCallback(jobId, pending.callback, data.status, { error: "job ended without output" });
                 }
@@ -112,15 +133,6 @@ async function watchAndDeliver(jobId: string, callbackUrl: string): Promise<void
         }
     }
     // still running after ~30s: customer's poll (or a later poll) settles it
-}
-
-function waitUntilSafe(p: Promise<unknown>): void {
-    try {
-        getCloudflareContext().ctx?.waitUntil(p);
-    } catch {
-        // no ctx (local dev) — fire and forget
-        void p;
-    }
 }
 
 function buildInput(body: Record<string, unknown>): Record<string, unknown> {
@@ -191,10 +203,12 @@ export async function POST(req: NextRequest) {
         }
     }
 
-    const callbackUrl = validCallbackUrl(body.callback_url);
-    if (body.callback_url && !callbackUrl) {
+    const requestedCallback = validCallbackUrl(body.callback_url);
+    if (body.callback_url && !requestedCallback) {
         return err("callback_url must be a valid http(s) URL (max 2000 chars)", 400);
     }
+    // request parameter wins; otherwise fall back to the key's saved default
+    const callbackUrl = requestedCallback ?? (row!.default_callback_url || null);
 
     // Quota precheck (we don't know duration yet for audio — just block if already over)
     const used = await getMonthUsage(row!.id);
@@ -240,6 +254,13 @@ export async function POST(req: NextRequest) {
             // stash pending meter — billed on poll COMPLETED
             if (data.id) {
                 await putPending(data.id, { keyId: row!.id, type: "transcribe", callback: callbackUrl ?? undefined });
+                await recordJob(row!.id, {
+                    job_id: data.id,
+                    kind: "transcribe",
+                    mode: "async",
+                    status: data.status ?? "IN_QUEUE",
+                    created_at: Date.now(),
+                });
                 if (callbackUrl) waitUntilSafe(watchAndDeliver(data.id, callbackUrl));
             }
             return json({
@@ -250,9 +271,22 @@ export async function POST(req: NextRequest) {
             });
         }
 
-        // sync COMPLETED — bill now
+        // sync COMPLETED — bill now + snapshot result for the dashboard job history
         const duration = typeof data.output?.duration === "number" ? data.output.duration : 0;
         if (duration > 0) await meterUsage(row!.id, { minutes: duration / 60 }, data.id);
+        if (data.id) {
+            await putJobResult(data.id, { status: "COMPLETED", output: data.output ?? {} });
+            await recordJob(row!.id, {
+                job_id: data.id,
+                kind: "transcribe",
+                mode: "sync",
+                status: "COMPLETED",
+                minutes: duration > 0 ? duration / 60 : undefined,
+                created_at: Date.now(),
+                done_at: Date.now(),
+            });
+            waitUntilSafe(maybeQuotaAlert(row!.id));
+        }
 
         return json({ ...data.output, job_id: data.id });
     } catch (exc) {
@@ -290,6 +324,14 @@ export async function GET(req: NextRequest) {
             // drop the pending meter without billing; still fire the callback
             const dropped = await dropPending(jobId);
             let callbackDelivery: string | undefined;
+            if (dropped) {
+                await markJobDone(dropped.keyId, jobId, {
+                    status: "FAILED",
+                    kind: dropped.type,
+                    mode: "async",
+                    error: data.output?.error ?? String(data.error),
+                });
+            }
             if (dropped?.callback) {
                 callbackDelivery = await deliverCallback(jobId, dropped.callback, data.status === "COMPLETED" ? "FAILED" : (data.status ?? "FAILED"), {
                     error: data.output?.error ?? String(data.error),
@@ -307,6 +349,18 @@ export async function GET(req: NextRequest) {
         // settle pending meter exactly once on COMPLETED
         if (data.status === "COMPLETED" && data.output) {
             const pending = await settlePending(jobId, data.output);
+            if (pending) {
+                const duration = typeof data.output.duration === "number" ? data.output.duration : 0;
+                await markJobDone(pending.keyId, jobId, {
+                    status: "COMPLETED",
+                    kind: pending.type,
+                    mode: "async",
+                    minutes: pending.type === "transcribe" && duration > 0 ? duration / 60 : undefined,
+                    chars: pending.type === "translate" ? pending.chars : undefined,
+                });
+                await putJobResult(jobId, { status: "COMPLETED", output: data.output });
+                waitUntilSafe(maybeQuotaAlert(pending.keyId));
+            }
             if (pending?.callback) {
                 callbackDelivery = await deliverCallback(jobId, pending.callback, "COMPLETED", data.output);
             }
